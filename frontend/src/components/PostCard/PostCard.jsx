@@ -26,6 +26,7 @@ export default function PostCard({ post }) {
   const {
     currentUser,
     likePost,
+    deletePost,
     getFriendshipStatus,
     sendFriendRequest,
   } = useApp();
@@ -114,6 +115,26 @@ export default function PostCard({ post }) {
               </button>
             )}
           </div>
+        )}
+
+        {post.isOwnPost && (
+          <button
+            className="delete-post-btn"
+            onClick={() => deletePost(post.id)}
+            title="Delete this post"
+            style={{
+              background: 'transparent',
+              border: 'none',
+              cursor: 'pointer',
+              color: '#A1A1AA',
+              padding: '6px 8px',
+              fontSize: '15px',
+              borderRadius: '8px',
+              marginLeft: '8px',
+            }}
+          >
+            🗑️
+          </button>
         )}
       </div>
 

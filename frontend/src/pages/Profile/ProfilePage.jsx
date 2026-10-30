@@ -18,6 +18,14 @@ export default function ProfilePage() {
   const [isValidRoll, setIsValidRoll] = useState(validateRollNumber(currentUser.rollNumber));
   const [savedMessage, setSavedMessage] = useState(false);
 
+  React.useEffect(() => {
+    if (currentUser.name) setName(currentUser.name);
+    if (currentUser.rollNumber) {
+      setRoll(currentUser.rollNumber);
+      setIsValidRoll(validateRollNumber(currentUser.rollNumber));
+    }
+  }, [currentUser]);
+
   const handleRollChange = (val) => {
     const upper = val.toUpperCase();
     setRoll(upper);
@@ -38,6 +46,7 @@ export default function ProfilePage() {
 
   const myPosts = posts.filter(
     (p) =>
+      p.isOwnPost ||
       (!p.isAnon && p.authorRoll && p.authorRoll === currentUser.rollNumber) ||
       (!p.isAnon && p.author === currentUser.name)
   );
@@ -70,20 +79,39 @@ export default function ProfilePage() {
           <h2 style={{ margin: '0 0 5px 0', fontSize: '26px', color: '#2d3748' }}>
             {currentUser.name || 'Student'}
           </h2>
-          <div style={{ fontSize: '15px', color: '#64748b', marginBottom: '15px' }}>
-            Roll Number:{' '}
-            <span
-              style={{
-                fontFamily: 'monospace',
-                background: '#f1f5f9',
-                padding: '4px 10px',
-                borderRadius: '6px',
-                color: '#2d3748',
-                fontWeight: 600,
-              }}
-            >
-              {currentUser.rollNumber || 'Not set'}
-            </span>
+          <div style={{ fontSize: '14.5px', color: '#64748b', marginBottom: '15px', display: 'flex', gap: '15px', flexWrap: 'wrap', alignItems: 'center' }}>
+            <div>
+              Roll Number:{' '}
+              <span
+                style={{
+                  fontFamily: 'monospace',
+                  background: '#f1f5f9',
+                  padding: '4px 10px',
+                  borderRadius: '6px',
+                  color: '#2d3748',
+                  fontWeight: 600,
+                }}
+              >
+                {currentUser.rollNumber || 'Not set'}
+              </span>
+            </div>
+            {currentUser.email && (
+              <div>
+                Email:{' '}
+                <span
+                  style={{
+                    background: '#EFF6FF',
+                    padding: '4px 10px',
+                    borderRadius: '6px',
+                    color: '#1D4ED8',
+                    fontWeight: 500,
+                    fontSize: '13px',
+                  }}
+                >
+                  {currentUser.email}
+                </span>
+              </div>
+            )}
           </div>
 
           <div style={{ display: 'flex', gap: '25px', flexWrap: 'wrap' }}>

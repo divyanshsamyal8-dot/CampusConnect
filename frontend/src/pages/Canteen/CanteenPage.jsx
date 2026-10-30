@@ -20,7 +20,7 @@ export default function CanteenPage() {
     return item.category === selectedCategory;
   });
 
-  const cartTotal = cart.reduce((sum, item) => sum + item.p, 0);
+  const cartTotal = cart.reduce((sum, item) => sum + (item.p || item.price || 0), 0);
 
   const handleCheckout = () => {
     if (cart.length === 0) {
@@ -90,14 +90,14 @@ export default function CanteenPage() {
                     {item.icon || '🍽️'}
                   </div>
                   <div>
-                    <div className="menu-item-name">{item.n}</div>
+                    <div className="menu-item-name">{item.name || item.n}</div>
                     <div style={{ fontSize: '13px', color: '#94a3b8' }}>
                       {item.category.charAt(0).toUpperCase() + item.category.slice(1)}
                     </div>
                   </div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
-                  <div className="menu-item-price">₹{item.p}</div>
+                  <div className="menu-item-price">₹{item.price || item.p}</div>
                   <button className="add-to-cart" onClick={() => addToCart(item)}>
                     Add +
                   </button>
@@ -144,12 +144,12 @@ export default function CanteenPage() {
                       {item.icon || '🍽️'}
                     </div>
                     <div>
-                      <div style={{ fontWeight: 600 }}>{item.n}</div>
+                      <div style={{ fontWeight: 600 }}>{item.name || item.n}</div>
                       <div style={{ fontSize: '13px', color: '#94a3b8' }}>{item.category}</div>
                     </div>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
-                    <div style={{ fontWeight: 700, color: 'var(--primary)' }}>₹{item.p}</div>
+                    <div style={{ fontWeight: 700, color: 'var(--primary)' }}>₹{item.price || item.p}</div>
                     <button
                       className="remove-cart-btn"
                       onClick={() => removeFromCart(idx)}

@@ -1,83 +1,1023 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
+import '../../styles/posts.css';
 
 export default function AdminPage() {
-  const { posts, friends, joinedCommunities, myCommunities, menu } = useApp();
+  const {
+    currentUser,
+    adminGetOverview,
+    menu,
+    fetchMenu,
+    adminAddCanteenItem,
+    adminUpdateCanteenItem,
+    adminDeleteCanteenItem,
+    events,
+    fetchEvents,
+    adminAddEvent,
+    adminUpdateEvent,
+    adminDeleteEvent,
+    announcements,
+    fetchAnnouncements,
+    adminAddAnnouncement,
+    adminUpdateAnnouncement,
+    adminDeleteAnnouncement,
+    posts,
+  } = useApp();
+
+  const [activeTab, setActiveTab] = useState('overview');
+  const [telemetry, setTelemetry] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [alertMsg, setAlertMsg] = useState({ text: '', type: '' });
+
+  // Canteen form state
+  const [canteenForm, setCanteenForm] = useState({
+    name: '',
+    category: 'snacks',
+    price: '',
+    image_url: '🥪',
+    description: '',
+    is_available: true,
+  });
+  const [editingCanteenId, setEditingCanteenId] = useState(null);
+  const [showCanteenModal, setShowCanteenModal] = useState(false);
+
+  // Events form state
+  const [eventForm, setEventForm] = useState({
+    title: '',
+    date: '',
+    location: '',
+    category: 'Technical',
+    description: '',
+    is_published: true,
+  });
+  const [editingEventId, setEditingEventId] = useState(null);
+  const [showEventModal, setShowEventModal] = useState(false);
+
+  // Announcements form state
+  const [annForm, setAnnForm] = useState({
+    title: '',
+    content: '',
+    sender: 'Campus Administration',
+    priority: 'Medium',
+    category: 'General',
+    is_published: true,
+  });
+  const [editingAnnId, setEditingAnnId] = useState(null);
+  const [showAnnModal, setShowAnnModal] = useState(false);
+
+  // Auto-clear notification
+  const showAlert = (text, type = 'success') => {
+    setAlertMsg({ text, type });
+    setTimeout(() => setAlertMsg({ text: '', type: '' }), 4000);
+  };
+
+  // Fetch telemetry
+  useEffect(() => {
+    if (activeTab === 'overview') {
+      adminGetOverview().then((res) => {
+        if (res?.success) setTelemetry(res.data);
+      });
+    }
+  }, [activeTab]);
+
+  /* ========================================================
+     CANTEEN HANDLERS
+  ======================================================== */
+  const handleSaveCanteenItem = async (e) => {
+    e.preventDefault();
+    if (!canteenForm.name || !canteenForm.price) {
+      showAlert('Name and Price are required.', 'error');
+      return;
+    }
+
+    setLoading(true);
+    let res;
+    if (editingCanteenId) {
+      res = await adminUpdateCanteenItem(editingCanteenId, canteenForm);
+    } else {
+      res = await adminAddCanteenItem(canteenForm);
+    }
+    setLoading(false);
+
+    if (res.success) {
+      showAlert(editingCanteenId ? 'Item updated successfully!' : 'Food item added to Canteen menu!');
+      setShowCanteenModal(false);
+      setEditingCanteenId(null);
+      setCanteenForm({ name: '', category: 'snacks', price: '', image_url: '🥪', description: '', is_available: true });
+    } else {
+      showAlert(res.message || 'Action failed', 'error');
+    }
+  };
+
+  const handleToggleCanteenAvailability = async (item) => {
+    const newStatus = !item.is_available;
+    const res = await adminUpdateCanteenItem(item.id, { is_available: newStatus });
+    if (res.success) {
+      showAlert(`"${item.name || item.n}" is now ${newStatus ? 'Available' : 'Disabled'}.`);
+    } else {
+      showAlert(res.message || 'Failed to toggle availability', 'error');
+    }
+  };
+
+  const handleDeleteCanteenItem = async (item) => {
+    if (window.confirm(`Permanently delete "${item.name || item.n}" from the canteen menu?`)) {
+      const res = await adminDeleteCanteenItem(item.id);
+      if (res.success) {
+        showAlert('Item removed from canteen.');
+      } else {
+        showAlert(res.message || 'Failed to delete item', 'error');
+      }
+    }
+  };
+
+  /* ========================================================
+     EVENTS HANDLERS
+  ======================================================== */
+  const handleSaveEvent = async (e) => {
+    e.preventDefault();
+    if (!eventForm.title || !eventForm.date || !eventForm.location) {
+      showAlert('Title, date, and location are required.', 'error');
+      return;
+    }
+
+    setLoading(true);
+    let res;
+    if (editingEventId) {
+      res = await adminUpdateEvent(editingEventId, eventForm);
+    } else {
+      res = await adminAddEvent(eventForm);
+    }
+    setLoading(false);
+
+    if (res.success) {
+      showAlert(editingEventId ? 'Event updated!' : 'New campus event published!');
+      setShowEventModal(false);
+      setEditingEventId(null);
+      setEventForm({ title: '', date: '', location: '', category: 'Technical', description: '', is_published: true });
+    } else {
+      showAlert(res.message || 'Action failed', 'error');
+    }
+  };
+
+  const handleToggleEventPublish = async (event) => {
+    const newStatus = !event.is_published;
+    const res = await adminUpdateEvent(event.id, { is_published: newStatus });
+    if (res.success) {
+      showAlert(`Event is now ${newStatus ? 'Published to students' : 'Hidden from students'}.`);
+    } else {
+      showAlert(res.message || 'Failed to update event', 'error');
+    }
+  };
+
+  const handleDeleteEvent = async (event) => {
+    if (window.confirm(`Permanently delete event "${event.title}"?`)) {
+      const res = await adminDeleteEvent(event.id);
+      if (res.success) {
+        showAlert('Event deleted.');
+      } else {
+        showAlert(res.message || 'Failed to delete event', 'error');
+      }
+    }
+  };
+
+  /* ========================================================
+     ANNOUNCEMENTS HANDLERS
+  ======================================================== */
+  const handleSaveAnnouncement = async (e) => {
+    e.preventDefault();
+    if (!annForm.title || !annForm.content) {
+      showAlert('Title and content are required.', 'error');
+      return;
+    }
+
+    setLoading(true);
+    let res;
+    if (editingAnnId) {
+      res = await adminUpdateAnnouncement(editingAnnId, annForm);
+    } else {
+      res = await adminAddAnnouncement(annForm);
+    }
+    setLoading(false);
+
+    if (res.success) {
+      showAlert(editingAnnId ? 'Announcement updated!' : 'Announcement published to student dashboards!');
+      setShowAnnModal(false);
+      setEditingAnnId(null);
+      setAnnForm({ title: '', content: '', sender: 'Campus Administration', priority: 'Medium', category: 'General', is_published: true });
+    } else {
+      showAlert(res.message || 'Action failed', 'error');
+    }
+  };
+
+  const handleToggleAnnPublish = async (ann) => {
+    const newStatus = !ann.is_published;
+    const res = await adminUpdateAnnouncement(ann.id, { is_published: newStatus });
+    if (res.success) {
+      showAlert(`Announcement is now ${newStatus ? 'Published' : 'Hidden'}.`);
+    } else {
+      showAlert(res.message || 'Failed to update announcement', 'error');
+    }
+  };
+
+  const handleDeleteAnnouncement = async (ann) => {
+    if (window.confirm(`Permanently delete announcement "${ann.title}"?`)) {
+      const res = await adminDeleteAnnouncement(ann.id);
+      if (res.success) {
+        showAlert('Announcement deleted.');
+      } else {
+        showAlert(res.message || 'Failed to delete announcement', 'error');
+      }
+    }
+  };
 
   return (
-    <div className="view-section">
-      <h1 className="section-header">Campus Administrator Dashboard</h1>
-
-      {/* Metrics Row */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '20px', marginBottom: '30px' }}>
-        <div className="card" style={{ borderLeft: '4px solid var(--primary)', margin: 0 }}>
-          <div style={{ fontSize: '12px', textTransform: 'uppercase', color: '#64748b', fontWeight: 700 }}>
-            Total Posts
+    <div className="view-section admin-dashboard-page" style={{ maxWidth: '1100px', margin: '0 auto', paddingBottom: '60px' }}>
+      {/* Top Banner */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', flexWrap: 'wrap', gap: '15px' }}>
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <h1 className="section-header" style={{ margin: 0 }}>Central Admin Control Panel</h1>
+            <span style={{ background: '#7C3AED', color: '#fff', fontSize: '11px', fontWeight: 800, padding: '4px 10px', borderRadius: '12px' }}>
+              ADMIN PRIVILEGES ACTIVE
+            </span>
           </div>
-          <div style={{ fontSize: '32px', fontWeight: 800, color: 'var(--primary)', marginTop: '8px' }}>
-            {posts.length}
-          </div>
-        </div>
-
-        <div className="card" style={{ borderLeft: '4px solid var(--purple)', margin: 0 }}>
-          <div style={{ fontSize: '12px', textTransform: 'uppercase', color: '#64748b', fontWeight: 700 }}>
-            Active Communities
-          </div>
-          <div style={{ fontSize: '32px', fontWeight: 800, color: 'var(--purple)', marginTop: '8px' }}>
-            {joinedCommunities.length + myCommunities.length + 12}
-          </div>
-        </div>
-
-        <div className="card" style={{ borderLeft: '4px solid var(--teal)', margin: 0 }}>
-          <div style={{ fontSize: '12px', textTransform: 'uppercase', color: '#64748b', fontWeight: 700 }}>
-            Registered Friends
-          </div>
-          <div style={{ fontSize: '32px', fontWeight: 800, color: 'var(--teal)', marginTop: '8px' }}>
-            {friends.length + 24}
-          </div>
-        </div>
-
-        <div className="card" style={{ borderLeft: '4px solid var(--orange)', margin: 0 }}>
-          <div style={{ fontSize: '12px', textTransform: 'uppercase', color: '#64748b', fontWeight: 700 }}>
-            Canteen Menu Items
-          </div>
-          <div style={{ fontSize: '32px', fontWeight: 800, color: 'var(--orange)', marginTop: '8px' }}>
-            {menu.length}
-          </div>
-        </div>
-      </div>
-
-      {/* Management Cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '25px' }}>
-        <div className="card">
-          <h3 style={{ marginTop: 0, marginBottom: '15px', color: '#2d3748' }}>
-            🛡️ Confidential Support Logs
-          </h3>
-          <p style={{ color: '#64748b', fontSize: '14px', lineHeight: 1.6 }}>
-            Support tickets submitted via the Support Desk channel are stored securely with restricted access.
+          <p style={{ color: '#71717A', margin: '4px 0 0 0', fontSize: '14px' }}>
+            Logged in as <strong>{currentUser?.email}</strong> (Role: {currentUser?.role || 'admin'})
           </p>
-          <div style={{ padding: '15px', background: '#f8fafc', borderRadius: '10px', fontSize: '13px', color: '#475569' }}>
-            <span>🔒 0 pending high-priority incident flags</span>
-          </div>
         </div>
 
-        <div className="card">
-          <h3 style={{ marginTop: 0, marginBottom: '15px', color: '#2d3748' }}>
-            🏫 System Status & Telemetry
-          </h3>
-          <ul style={{ listStyle: 'none', padding: 0, margin: 0, fontSize: '14px', color: '#475569' }}>
-            <li style={{ padding: '8px 0', borderBottom: '1px solid #f1f5f9' }}>
-              ✓ API Gateway: <strong>Operational</strong>
-            </li>
-            <li style={{ padding: '8px 0', borderBottom: '1px solid #f1f5f9' }}>
-              ✓ Roll Number Validation Engine: <strong>Active (NNNNANANNN)</strong>
-            </li>
-            <li style={{ padding: '8px 0' }}>
-              ✓ Canteen POS Dispatch: <strong>Online</strong>
-            </li>
-          </ul>
+        <div style={{ display: 'flex', gap: '10px' }}>
+          <button
+            onClick={() => { fetchMenu(); fetchEvents(); fetchAnnouncements(); showAlert('Refreshed data from PostgreSQL!'); }}
+            className="btn btn-secondary"
+            style={{ fontSize: '13px', padding: '8px 16px' }}
+          >
+            🔄 Sync Database
+          </button>
         </div>
       </div>
+
+      {/* Alert Banner */}
+      {alertMsg.text && (
+        <div
+          style={{
+            padding: '12px 18px',
+            marginBottom: '20px',
+            borderRadius: '8px',
+            fontSize: '14px',
+            fontWeight: 500,
+            background: alertMsg.type === 'error' ? '#FEE2E2' : '#DCFCE7',
+            color: alertMsg.type === 'error' ? '#991B1B' : '#166534',
+            border: `1px solid ${alertMsg.type === 'error' ? '#F87171' : '#86EFAC'}`,
+          }}
+        >
+          {alertMsg.type === 'error' ? '⚠️ ' : '✓ '} {alertMsg.text}
+        </div>
+      )}
+
+      {/* Navigation Tabs */}
+      <div
+        style={{
+          display: 'flex',
+          gap: '8px',
+          borderBottom: '2px solid #E4E4E7',
+          marginBottom: '25px',
+          overflowX: 'auto',
+          paddingBottom: '2px',
+        }}
+      >
+        {[
+          { id: 'overview', label: '📊 Overview & Telemetry' },
+          { id: 'canteen', label: `🍽️ Canteen (${menu.length})` },
+          { id: 'events', label: `📅 Events (${events.length})` },
+          { id: 'announcements', label: `📢 Announcements (${announcements.length})` },
+        ].map((tab) => (
+          <button
+            key={tab.id}
+            onClick={() => setActiveTab(tab.id)}
+            style={{
+              padding: '10px 20px',
+              border: 'none',
+              background: 'none',
+              cursor: 'pointer',
+              fontSize: '14px',
+              fontWeight: activeTab === tab.id ? 700 : 500,
+              color: activeTab === tab.id ? '#7C3AED' : '#71717A',
+              borderBottom: activeTab === tab.id ? '3px solid #7C3AED' : '3px solid transparent',
+              transition: 'all 0.15s ease',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {/* ========================================================
+          TAB 1: OVERVIEW
+      ======================================================== */}
+      {activeTab === 'overview' && (
+        <div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', marginBottom: '28px' }}>
+            <div className="card" style={{ borderLeft: '4px solid #2563EB', margin: 0, padding: '20px' }}>
+              <div style={{ fontSize: '11px', textTransform: 'uppercase', color: '#71717A', fontWeight: 700 }}>
+                Canteen Food Items
+              </div>
+              <div style={{ fontSize: '32px', fontWeight: 800, color: '#2563EB', marginTop: '6px' }}>
+                {telemetry?.canteenCount ?? menu.length}
+              </div>
+              <div style={{ fontSize: '12px', color: '#10B981', marginTop: '4px' }}>Active in PostgreSQL</div>
+            </div>
+
+            <div className="card" style={{ borderLeft: '4px solid #7C3AED', margin: 0, padding: '20px' }}>
+              <div style={{ fontSize: '11px', textTransform: 'uppercase', color: '#71717A', fontWeight: 700 }}>
+                Campus Events
+              </div>
+              <div style={{ fontSize: '32px', fontWeight: 800, color: '#7C3AED', marginTop: '6px' }}>
+                {telemetry?.eventsCount ?? events.length}
+              </div>
+              <div style={{ fontSize: '12px', color: '#71717A', marginTop: '4px' }}>Live student listings</div>
+            </div>
+
+            <div className="card" style={{ borderLeft: '4px solid #0D9488', margin: 0, padding: '20px' }}>
+              <div style={{ fontSize: '11px', textTransform: 'uppercase', color: '#71717A', fontWeight: 700 }}>
+                Announcements
+              </div>
+              <div style={{ fontSize: '32px', fontWeight: 800, color: '#0D9488', marginTop: '6px' }}>
+                {telemetry?.announcementsCount ?? announcements.length}
+              </div>
+              <div style={{ fontSize: '12px', color: '#71717A', marginTop: '4px' }}>Official notifications</div>
+            </div>
+
+            <div className="card" style={{ borderLeft: '4px solid #EA580C', margin: 0, padding: '20px' }}>
+              <div style={{ fontSize: '11px', textTransform: 'uppercase', color: '#71717A', fontWeight: 700 }}>
+                Global Posts
+              </div>
+              <div style={{ fontSize: '32px', fontWeight: 800, color: '#EA580C', marginTop: '6px' }}>
+                {telemetry?.postsCount ?? posts.length}
+              </div>
+              <div style={{ fontSize: '12px', color: '#71717A', marginTop: '4px' }}>Community feed entries</div>
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '20px' }}>
+            <div className="card" style={{ padding: '24px' }}>
+              <h3 style={{ marginTop: 0, marginBottom: '14px', fontSize: '17px', color: '#18181B' }}>
+                🚀 Quick Administrative Actions
+              </h3>
+              <p style={{ color: '#71717A', fontSize: '13px', lineHeight: 1.5, marginBottom: '18px' }}>
+                Perform instant real-time modifications directly to the database:
+              </p>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <button
+                  className="btn btn-secondary"
+                  style={{ textAlign: 'left', padding: '12px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+                  onClick={() => { setActiveTab('canteen'); setShowCanteenModal(true); setEditingCanteenId(null); }}
+                >
+                  <span>🍽️ <strong>Add New Canteen Item</strong></span>
+                  <span style={{ color: '#7C3AED' }}>+ Add Item →</span>
+                </button>
+                <button
+                  className="btn btn-secondary"
+                  style={{ textAlign: 'left', padding: '12px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+                  onClick={() => { setActiveTab('events'); setShowEventModal(true); setEditingEventId(null); }}
+                >
+                  <span>📅 <strong>Publish College Event</strong></span>
+                  <span style={{ color: '#7C3AED' }}>+ Add Event →</span>
+                </button>
+                <button
+                  className="btn btn-secondary"
+                  style={{ textAlign: 'left', padding: '12px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+                  onClick={() => { setActiveTab('announcements'); setShowAnnModal(true); setEditingAnnId(null); }}
+                >
+                  <span>📢 <strong>Broadcast Announcement</strong></span>
+                  <span style={{ color: '#7C3AED' }}>+ Broadcast →</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="card" style={{ padding: '24px' }}>
+              <h3 style={{ marginTop: 0, marginBottom: '14px', fontSize: '17px', color: '#18181B' }}>
+                🛡️ Security & Role Architecture
+              </h3>
+              <ul style={{ listStyle: 'none', padding: 0, margin: 0, fontSize: '13px', color: '#3F3F46', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <li style={{ padding: '8px 0', borderBottom: '1px solid #F4F4F6', display: 'flex', justifyContent: 'space-between' }}>
+                  <span>Admin Identity:</span>
+                  <strong>campusconnect@mietjammu.in</strong>
+                </li>
+                <li style={{ padding: '8px 0', borderBottom: '1px solid #F4F4F6', display: 'flex', justifyContent: 'space-between' }}>
+                  <span>Backend Auth Enforcement:</span>
+                  <span style={{ color: '#10B981', fontWeight: 700 }}>requireAdmin Middleware</span>
+                </li>
+                <li style={{ padding: '8px 0', borderBottom: '1px solid #F4F4F6', display: 'flex', justifyContent: 'space-between' }}>
+                  <span>Student Route Protection:</span>
+                  <span style={{ color: '#10B981', fontWeight: 700 }}>403 Forbidden Blocked</span>
+                </li>
+                <li style={{ padding: '8px 0', display: 'flex', justifyContent: 'space-between' }}>
+                  <span>Database Layer:</span>
+                  <span>Supabase PostgreSQL pooler</span>
+                </li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================
+          TAB 2: CANTEEN MANAGEMENT
+      ======================================================== */}
+      {activeTab === 'canteen' && (
+        <div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '10px' }}>
+            <div>
+              <h2 style={{ margin: 0, fontSize: '20px', color: '#18181B' }}>Canteen Menu Inventory</h2>
+              <p style={{ margin: '4px 0 0 0', color: '#71717A', fontSize: '13px' }}>
+                Changes made here immediately reflect on the student Canteen page.
+              </p>
+            </div>
+            <button
+              className="btn btn-primary"
+              style={{ background: '#7C3AED' }}
+              onClick={() => {
+                setCanteenForm({ name: '', category: 'snacks', price: '', image_url: '🥪', description: '', is_available: true });
+                setEditingCanteenId(null);
+                setShowCanteenModal(true);
+              }}
+            >
+              + Add Food Item
+            </button>
+          </div>
+
+          {/* Modal / Form Card */}
+          {showCanteenModal && (
+            <div className="card" style={{ marginBottom: '25px', border: '2px solid #7C3AED', background: '#FAFAFE' }}>
+              <h3 style={{ marginTop: 0, marginBottom: '16px', color: '#7C3AED' }}>
+                {editingCanteenId ? '✏️ Edit Food Item' : '➕ Add New Food Item'}
+              </h3>
+              <form onSubmit={handleSaveCanteenItem}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px', marginBottom: '14px' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#3F3F46', marginBottom: '4px' }}>Item Name *</label>
+                    <input
+                      type="text"
+                      className="clean-outlined-input"
+                      placeholder="e.g. Masala Dosa"
+                      value={canteenForm.name}
+                      onChange={(e) => setCanteenForm({ ...canteenForm, name: e.target.value })}
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#3F3F46', marginBottom: '4px' }}>Price (₹) *</label>
+                    <input
+                      type="number"
+                      step="1"
+                      className="clean-outlined-input"
+                      placeholder="e.g. 50"
+                      value={canteenForm.price}
+                      onChange={(e) => setCanteenForm({ ...canteenForm, price: e.target.value })}
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#3F3F46', marginBottom: '4px' }}>Category</label>
+                    <select
+                      className="clean-outlined-select"
+                      value={canteenForm.category}
+                      onChange={(e) => setCanteenForm({ ...canteenForm, category: e.target.value })}
+                    >
+                      <option value="drinks">Drinks</option>
+                      <option value="snacks">Snacks</option>
+                      <option value="meals">Meals</option>
+                      <option value="desserts">Desserts</option>
+                      <option value="combos">Combos</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#3F3F46', marginBottom: '4px' }}>Icon / Emoji</label>
+                    <input
+                      type="text"
+                      className="clean-outlined-input"
+                      placeholder="e.g. 🍛, 🍕, ☕"
+                      value={canteenForm.image_url}
+                      onChange={(e) => setCanteenForm({ ...canteenForm, image_url: e.target.value })}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ marginBottom: '14px' }}>
+                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#3F3F46', marginBottom: '4px' }}>Description</label>
+                  <input
+                    type="text"
+                    className="clean-outlined-input"
+                    placeholder="Short description of ingredients or portion size..."
+                    value={canteenForm.description}
+                    onChange={(e) => setCanteenForm({ ...canteenForm, description: e.target.value })}
+                  />
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '18px' }}>
+                  <input
+                    type="checkbox"
+                    id="is_available_chk"
+                    checked={canteenForm.is_available}
+                    onChange={(e) => setCanteenForm({ ...canteenForm, is_available: e.target.checked })}
+                    style={{ width: '18px', height: '18px', cursor: 'pointer' }}
+                  />
+                  <label htmlFor="is_available_chk" style={{ fontSize: '14px', color: '#18181B', cursor: 'pointer' }}>
+                    Available for student orders immediately
+                  </label>
+                </div>
+
+                <div style={{ display: 'flex', gap: '10px' }}>
+                  <button type="submit" className="btn btn-primary" disabled={loading} style={{ background: '#7C3AED' }}>
+                    {loading ? 'Saving...' : (editingCanteenId ? 'Save Changes' : 'Publish Item')}
+                  </button>
+                  <button type="button" className="btn btn-secondary" onClick={() => setShowCanteenModal(false)}>
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {/* Items Grid */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '16px' }}>
+            {menu.map((item) => (
+              <div
+                key={item.id}
+                className="card"
+                style={{
+                  margin: 0,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '10px',
+                  opacity: item.is_available === false ? 0.65 : 1,
+                  border: item.is_available === false ? '1px dashed #D4D4D8' : '1px solid #E4E4E7',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <span style={{ fontSize: '32px' }}>{item.icon || item.image_url || '🍽️'}</span>
+                    <div>
+                      <h4 style={{ margin: 0, fontSize: '16px', color: '#18181B' }}>{item.name || item.n}</h4>
+                      <span style={{ fontSize: '12px', textTransform: 'capitalize', color: '#71717A' }}>{item.category}</span>
+                    </div>
+                  </div>
+                  <span style={{ fontSize: '18px', fontWeight: 800, color: '#10B981' }}>
+                    ₹{item.price || item.p}
+                  </span>
+                </div>
+
+                {item.description && (
+                  <p style={{ margin: '4px 0 8px 0', fontSize: '13px', color: '#52525B', lineHeight: 1.4 }}>
+                    {item.description}
+                  </p>
+                )}
+
+                <div style={{ marginTop: 'auto', paddingTop: '10px', borderTop: '1px solid #F4F4F6', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <button
+                    onClick={() => handleToggleCanteenAvailability(item)}
+                    style={{
+                      border: 'none',
+                      background: item.is_available === false ? '#FEE2E2' : '#DCFCE7',
+                      color: item.is_available === false ? '#991B1B' : '#166534',
+                      padding: '4px 10px',
+                      borderRadius: '12px',
+                      fontSize: '12px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {item.is_available === false ? '✕ Disabled' : '✓ Available'}
+                  </button>
+
+                  <div style={{ display: 'flex', gap: '6px' }}>
+                    <button
+                      className="btn btn-secondary"
+                      style={{ padding: '4px 10px', fontSize: '12px' }}
+                      onClick={() => {
+                        setCanteenForm({
+                          name: item.name || item.n,
+                          category: item.category,
+                          price: item.price || item.p,
+                          image_url: item.icon || item.image_url || '🍽️',
+                          description: item.description || '',
+                          is_available: item.is_available !== false,
+                        });
+                        setEditingCanteenId(item.id);
+                        setShowCanteenModal(true);
+                      }}
+                    >
+                      ✏️ Edit
+                    </button>
+                    <button
+                      className="btn btn-secondary"
+                      style={{ padding: '4px 10px', fontSize: '12px', color: '#EF4444' }}
+                      onClick={() => handleDeleteCanteenItem(item)}
+                    >
+                      🗑️
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================
+          TAB 3: EVENTS MANAGEMENT
+      ======================================================== */}
+      {activeTab === 'events' && (
+        <div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '10px' }}>
+            <div>
+              <h2 style={{ margin: 0, fontSize: '20px', color: '#18181B' }}>Campus Events Management</h2>
+              <p style={{ margin: '4px 0 0 0', color: '#71717A', fontSize: '13px' }}>
+                Add, edit, and publish events for student RSVPs.
+              </p>
+            </div>
+            <button
+              className="btn btn-primary"
+              style={{ background: '#7C3AED' }}
+              onClick={() => {
+                setEventForm({ title: '', date: '', location: '', category: 'Technical', description: '', is_published: true });
+                setEditingEventId(null);
+                setShowEventModal(true);
+              }}
+            >
+              + Add College Event
+            </button>
+          </div>
+
+          {/* Event Modal / Form */}
+          {showEventModal && (
+            <div className="card" style={{ marginBottom: '25px', border: '2px solid #7C3AED', background: '#FAFAFE' }}>
+              <h3 style={{ marginTop: 0, marginBottom: '16px', color: '#7C3AED' }}>
+                {editingEventId ? '✏️ Edit Event' : '➕ Add College Event'}
+              </h3>
+              <form onSubmit={handleSaveEvent}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px', marginBottom: '14px' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#3F3F46', marginBottom: '4px' }}>Event Title *</label>
+                    <input
+                      type="text"
+                      className="clean-outlined-input"
+                      placeholder="e.g. AI & Robotics Symposium"
+                      value={eventForm.title}
+                      onChange={(e) => setEventForm({ ...eventForm, title: e.target.value })}
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#3F3F46', marginBottom: '4px' }}>Date & Schedule *</label>
+                    <input
+                      type="text"
+                      className="clean-outlined-input"
+                      placeholder="e.g. Nov 15, 2026 • 2:00 PM"
+                      value={eventForm.date}
+                      onChange={(e) => setEventForm({ ...eventForm, date: e.target.value })}
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#3F3F46', marginBottom: '4px' }}>Venue / Location *</label>
+                    <input
+                      type="text"
+                      className="clean-outlined-input"
+                      placeholder="e.g. Main Auditorium Hall 2"
+                      value={eventForm.location}
+                      onChange={(e) => setEventForm({ ...eventForm, location: e.target.value })}
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#3F3F46', marginBottom: '4px' }}>Category</label>
+                    <select
+                      className="clean-outlined-select"
+                      value={eventForm.category}
+                      onChange={(e) => setEventForm({ ...eventForm, category: e.target.value })}
+                    >
+                      <option value="Technical">Technical</option>
+                      <option value="Sports">Sports</option>
+                      <option value="Cultural">Cultural</option>
+                      <option value="Academic">Academic</option>
+                      <option value="Career">Career</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div style={{ marginBottom: '14px' }}>
+                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#3F3F46', marginBottom: '4px' }}>Description</label>
+                  <textarea
+                    rows={3}
+                    className="clean-outlined-input"
+                    placeholder="Provide event details, prizes, eligibility, or agenda..."
+                    value={eventForm.description}
+                    onChange={(e) => setEventForm({ ...eventForm, description: e.target.value })}
+                    style={{ width: '100%', resize: 'vertical' }}
+                  />
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '18px' }}>
+                  <input
+                    type="checkbox"
+                    id="is_event_pub"
+                    checked={eventForm.is_published}
+                    onChange={(e) => setEventForm({ ...eventForm, is_published: e.target.checked })}
+                    style={{ width: '18px', height: '18px', cursor: 'pointer' }}
+                  />
+                  <label htmlFor="is_event_pub" style={{ fontSize: '14px', color: '#18181B', cursor: 'pointer' }}>
+                    Publish to student Events feed immediately
+                  </label>
+                </div>
+
+                <div style={{ display: 'flex', gap: '10px' }}>
+                  <button type="submit" className="btn btn-primary" disabled={loading} style={{ background: '#7C3AED' }}>
+                    {loading ? 'Saving...' : (editingEventId ? 'Save Changes' : 'Publish Event')}
+                  </button>
+                  <button type="button" className="btn btn-secondary" onClick={() => setShowEventModal(false)}>
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {/* Events List */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            {events.map((event) => (
+              <div key={event.id} className="card" style={{ margin: 0, padding: '20px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '10px' }}>
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px' }}>
+                      <span className="tag tag-joined" style={{ fontSize: '11px', padding: '4px 10px' }}>
+                        {event.category}
+                      </span>
+                      <button
+                        onClick={() => handleToggleEventPublish(event)}
+                        style={{
+                          border: 'none',
+                          background: event.is_published === false ? '#FEE2E2' : '#DCFCE7',
+                          color: event.is_published === false ? '#991B1B' : '#166534',
+                          padding: '3px 8px',
+                          borderRadius: '10px',
+                          fontSize: '11px',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {event.is_published === false ? 'Draft / Hidden' : '✓ Published'}
+                      </button>
+                      <span style={{ fontSize: '12px', color: '#71717A' }}>📍 {event.location}</span>
+                    </div>
+                    <h3 style={{ margin: '4px 0 8px 0', fontSize: '18px', color: '#18181B' }}>{event.title}</h3>
+                    <p style={{ margin: 0, fontSize: '14px', color: '#52525B', lineHeight: 1.5 }}>
+                      {event.description}
+                    </p>
+                  </div>
+
+                  <div style={{ textAlign: 'right', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    <span style={{ fontSize: '13px', fontWeight: 600, color: '#71717A' }}>
+                      📅 {event.date}
+                    </span>
+                    <span style={{ fontSize: '12px', color: '#10B981', fontWeight: 600 }}>
+                      👥 {event.attendees || 0} RSVPs
+                    </span>
+                    <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end', marginTop: '4px' }}>
+                      <button
+                        className="btn btn-secondary"
+                        style={{ padding: '4px 10px', fontSize: '12px' }}
+                        onClick={() => {
+                          setEventForm({
+                            title: event.title,
+                            date: event.date,
+                            location: event.location,
+                            category: event.category || 'Technical',
+                            description: event.description || '',
+                            is_published: event.is_published !== false,
+                          });
+                          setEditingEventId(event.id);
+                          setShowEventModal(true);
+                        }}
+                      >
+                        ✏️ Edit
+                      </button>
+                      <button
+                        className="btn btn-secondary"
+                        style={{ padding: '4px 10px', fontSize: '12px', color: '#EF4444' }}
+                        onClick={() => handleDeleteEvent(event)}
+                      >
+                        🗑️
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================
+          TAB 4: ANNOUNCEMENTS MANAGEMENT
+      ======================================================== */}
+      {activeTab === 'announcements' && (
+        <div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '10px' }}>
+            <div>
+              <h2 style={{ margin: 0, fontSize: '20px', color: '#18181B' }}>Official Announcements</h2>
+              <p style={{ margin: '4px 0 0 0', color: '#71717A', fontSize: '13px' }}>
+                Broadcast notices directly to student dashboards.
+              </p>
+            </div>
+            <button
+              className="btn btn-primary"
+              style={{ background: '#7C3AED' }}
+              onClick={() => {
+                setAnnForm({ title: '', content: '', sender: 'Campus Administration', priority: 'Medium', category: 'General', is_published: true });
+                setEditingAnnId(null);
+                setShowAnnModal(true);
+              }}
+            >
+              + Broadcast Announcement
+            </button>
+          </div>
+
+          {/* Announcement Modal / Form */}
+          {showAnnModal && (
+            <div className="card" style={{ marginBottom: '25px', border: '2px solid #7C3AED', background: '#FAFAFE' }}>
+              <h3 style={{ marginTop: 0, marginBottom: '16px', color: '#7C3AED' }}>
+                {editingAnnId ? '✏️ Edit Announcement' : '➕ Broadcast New Announcement'}
+              </h3>
+              <form onSubmit={handleSaveAnnouncement}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px', marginBottom: '14px' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#3F3F46', marginBottom: '4px' }}>Announcement Title *</label>
+                    <input
+                      type="text"
+                      className="clean-outlined-input"
+                      placeholder="e.g. End Semester Exam Registration Open"
+                      value={annForm.title}
+                      onChange={(e) => setAnnForm({ ...annForm, title: e.target.value })}
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#3F3F46', marginBottom: '4px' }}>Issuing Authority</label>
+                    <input
+                      type="text"
+                      className="clean-outlined-input"
+                      placeholder="e.g. Office of the Registrar"
+                      value={annForm.sender}
+                      onChange={(e) => setAnnForm({ ...annForm, sender: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#3F3F46', marginBottom: '4px' }}>Priority Level</label>
+                    <select
+                      className="clean-outlined-select"
+                      value={annForm.priority}
+                      onChange={(e) => setAnnForm({ ...annForm, priority: e.target.value })}
+                    >
+                      <option value="High">High Priority</option>
+                      <option value="Medium">Medium Priority</option>
+                      <option value="Low">Low Priority</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#3F3F46', marginBottom: '4px' }}>Category</label>
+                    <input
+                      type="text"
+                      className="clean-outlined-input"
+                      placeholder="e.g. Academics, Library, Hostel"
+                      value={annForm.category}
+                      onChange={(e) => setAnnForm({ ...annForm, category: e.target.value })}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ marginBottom: '14px' }}>
+                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#3F3F46', marginBottom: '4px' }}>Notice Content *</label>
+                  <textarea
+                    rows={4}
+                    className="clean-outlined-input"
+                    placeholder="Full announcement text, instructions, and dates..."
+                    value={annForm.content}
+                    onChange={(e) => setAnnForm({ ...annForm, content: e.target.value })}
+                    required
+                    style={{ width: '100%', resize: 'vertical' }}
+                  />
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '18px' }}>
+                  <input
+                    type="checkbox"
+                    id="is_ann_pub"
+                    checked={annForm.is_published}
+                    onChange={(e) => setAnnForm({ ...annForm, is_published: e.target.checked })}
+                    style={{ width: '18px', height: '18px', cursor: 'pointer' }}
+                  />
+                  <label htmlFor="is_ann_pub" style={{ fontSize: '14px', color: '#18181B', cursor: 'pointer' }}>
+                    Publish to student announcements dashboard immediately
+                  </label>
+                </div>
+
+                <div style={{ display: 'flex', gap: '10px' }}>
+                  <button type="submit" className="btn btn-primary" disabled={loading} style={{ background: '#7C3AED' }}>
+                    {loading ? 'Saving...' : (editingAnnId ? 'Save Changes' : 'Publish Announcement')}
+                  </button>
+                  <button type="button" className="btn btn-secondary" onClick={() => setShowAnnModal(false)}>
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {/* Announcements List */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            {announcements.map((ann) => (
+              <div
+                key={ann.id}
+                className="card"
+                style={{
+                  margin: 0,
+                  padding: '20px',
+                  borderLeft: `4px solid ${ann.priority === 'High' ? '#EF4444' : ann.priority === 'Medium' ? '#F59E0B' : '#10B981'}`,
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '10px' }}>
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
+                      <span
+                        className="tag"
+                        style={{
+                          fontSize: '11px',
+                          padding: '3px 8px',
+                          color: '#fff',
+                          background: ann.priority === 'High' ? '#EF4444' : ann.priority === 'Medium' ? '#F59E0B' : '#10B981',
+                        }}
+                      >
+                        {ann.priority} Priority
+                      </span>
+                      <button
+                        onClick={() => handleToggleAnnPublish(ann)}
+                        style={{
+                          border: 'none',
+                          background: ann.is_published === false ? '#FEE2E2' : '#DCFCE7',
+                          color: ann.is_published === false ? '#991B1B' : '#166534',
+                          padding: '3px 8px',
+                          borderRadius: '10px',
+                          fontSize: '11px',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {ann.is_published === false ? 'Draft / Hidden' : '✓ Published'}
+                      </button>
+                      <span style={{ fontSize: '12px', color: '#71717A' }}>Issued by: <strong>{ann.sender}</strong></span>
+                    </div>
+                    <h3 style={{ margin: '4px 0 8px 0', fontSize: '18px', color: '#18181B' }}>{ann.title}</h3>
+                    <p style={{ margin: 0, fontSize: '14px', color: '#52525B', lineHeight: 1.5 }}>
+                      {ann.content}
+                    </p>
+                  </div>
+
+                  <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                    <button
+                      className="btn btn-secondary"
+                      style={{ padding: '4px 10px', fontSize: '12px' }}
+                      onClick={() => {
+                        setAnnForm({
+                          title: ann.title,
+                          content: ann.content,
+                          sender: ann.sender || 'Campus Administration',
+                          priority: ann.priority || 'Medium',
+                          category: ann.category || 'General',
+                          is_published: ann.is_published !== false,
+                        });
+                        setEditingAnnId(ann.id);
+                        setShowAnnModal(true);
+                      }}
+                    >
+                      ✏️ Edit
+                    </button>
+                    <button
+                      className="btn btn-secondary"
+                      style={{ padding: '4px 10px', fontSize: '12px', color: '#EF4444' }}
+                      onClick={() => handleDeleteAnnouncement(ann)}
+                    >
+                      🗑️
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

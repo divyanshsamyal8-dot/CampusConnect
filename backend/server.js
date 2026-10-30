@@ -1,9 +1,11 @@
+
 import express from 'express';
 import cors from 'cors';
 import { config } from './config/config.js';
 import apiRouter from './routes/index.js';
 import { logger } from './middleware/logger.js';
 import { errorHandler } from './middleware/errorHandler.js';
+import { pool } from './config/db.js';
 
 const app = express();
 
@@ -15,7 +17,7 @@ app.use(logger);
 // Mount API routes
 app.use('/api', apiRouter);
 
-// Fallback route for undefined paths
+// Fallback route
 app.use('*', (req, res) => {
   res.status(404).json({
     success: false,
@@ -23,14 +25,26 @@ app.use('*', (req, res) => {
   });
 });
 
-// Centralized error handler
+// Error handler
 app.use(errorHandler);
 
-// Start the server when running outside Vercel
+// Test database connection and start server
 if (!process.env.VERCEL) {
-  app.listen(config.port, '0.0.0.0', () => {
-    console.log(`Campus Connect API running on port ${config.port}`);
-  });
+  const startServer = async () => {
+    try {
+      await pool.query('SELECT NOW()');
+      console.log('Connected to Supabase PostgreSQL!');
+
+      app.listen(config.port, '0.0.0.0', () => {
+        console.log(`Campus Connect API running on port ${config.port}`);
+      });
+    } catch (error) {
+      console.error('Database connection failed:', error.message);
+      process.exit(1);
+    }
+  };
+
+  startServer();
 }
 
 export default app;

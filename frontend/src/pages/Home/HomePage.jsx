@@ -31,6 +31,14 @@ export default function HomePage() {
   const [text, setText] = useState('');
   const [isRollValid, setIsRollValid] = useState(validateRollNumber(currentUser.rollNumber));
 
+  React.useEffect(() => {
+    if (currentUser.name) setUserName(currentUser.name);
+    if (currentUser.rollNumber) {
+      setUserRoll(currentUser.rollNumber);
+      setIsRollValid(validateRollNumber(currentUser.rollNumber));
+    }
+  }, [currentUser]);
+
   const handleRollChange = (val) => {
     const upper = val.toUpperCase();
     setUserRoll(upper);

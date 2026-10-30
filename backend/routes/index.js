@@ -5,6 +5,10 @@ import messageRoutes from './messageRoutes.js';
 import friendRoutes from './friendRoutes.js';
 import canteenRoutes from './canteenRoutes.js';
 import supportRoutes from './supportRoutes.js';
+import authRoutes from './authRoutes.js';
+import adminRoutes from './adminRoutes.js';
+import eventRoutes from './eventRoutes.js';
+import announcementRoutes from './announcementRoutes.js';
 
 const router = Router();
 
@@ -17,6 +21,10 @@ router.get('/health', (req, res) => {
   });
 });
 
+router.use('/auth', authRoutes);
+router.use('/admin', adminRoutes);
+router.use('/events', eventRoutes);
+router.use('/announcements', announcementRoutes);
 router.use('/posts', postRoutes);
 router.use('/communities', communityRoutes);
 router.use('/messages', messageRoutes);

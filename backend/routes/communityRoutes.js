@@ -6,11 +6,16 @@ import {
   sendCommunityMessage,
 } from '../controllers/communityController.js';
 
+import { authenticateUser } from '../middleware/authMiddleware.js';
+
 const router = Router();
 
+// Public community discovery
 router.get('/', getCommunities);
-router.post('/', createCommunity);
-router.get('/:name/messages', getCommunityMessages);
-router.post('/:name/messages', sendCommunityMessage);
+
+// Login required
+router.post('/', authenticateUser, createCommunity);
+router.get('/:name/messages', authenticateUser, getCommunityMessages);
+router.post('/:name/messages', authenticateUser, sendCommunityMessage);
 
 export default router;

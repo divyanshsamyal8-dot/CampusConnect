@@ -4,9 +4,12 @@ import {
   sendDirectMessage,
 } from '../controllers/messageController.js';
 
+import { authenticateUser } from '../middleware/authMiddleware.js';
+
 const router = Router();
 
-router.get('/:rollNumber', getDirectMessages);
-router.post('/:rollNumber', sendDirectMessage);
+// Login required for all direct message operations
+router.get('/:rollNumber', authenticateUser, getDirectMessages);
+router.post('/:rollNumber', authenticateUser, sendDirectMessage);
 
 export default router;

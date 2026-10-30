@@ -1,5 +1,5 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
-const API_URL = import.meta.env.VITE_API_URL;
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { supabase } from '../lib/supabase';
 import {
   initialPosts,
   initialComments,
@@ -18,40 +18,502 @@ import {
   getRandomGradient,
   validateRollNumber,
   formatTime,
-  formatDate,
   loadFromStorage,
   saveToStorage,
 } from '../utils/helpers';
 
+const API_URL = import.meta.env.DEV ? '/api' : (import.meta.env.VITE_API_URL || '/api');
+
 const AppContext = createContext();
 
 export function AppProvider({ children }) {
-  // 1. Current User State
+  // ----------------------------------------------------
+  // 1. SUPABASE AUTH & USER SESSION
+  // ----------------------------------------------------
+  const [session, setSession] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
   const [currentUser, setCurrentUser] = useState(() =>
     loadFromStorage('campusConnectUser', {
+      id: null,
       name: 'Student',
       rollNumber: '',
+      email: '',
       avatarColor: getRandomGradient(),
     })
   );
 
-  useEffect(() => {
-    saveToStorage('campusConnectUser', currentUser);
-  }, [currentUser]);
+  const fetchProfile = useCallback(async (user, accessToken) => {
+    if (!user) return;
+    try {
+      const res = await fetch(`${API_URL}/auth/me`, {
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+      });
+      const data = await res.json();
+      if (data.success && data.data) {
+        const p = data.data;
+        const updated = {
+          id: p.id,
+          name: p.name || 'Student',
+          rollNumber: p.rollNumber || '',
+          email: p.email || user.email || '',
+          avatarColor: p.avatarUrl || getRandomGradient(),
+          role: p.role || (user.email === 'campusconnect@mietjammu.in' ? 'admin' : 'student'),
+        };
+        setCurrentUser(updated);
+        saveToStorage('campusConnectUser', updated);
+      }
+    } catch (err) {
+      console.warn('Could not fetch server profile, using session metadata:', err.message);
+      const meta = user.user_metadata || {};
+      const fallback = {
+        id: user.id,
+        name: meta.full_name || meta.name || 'Student',
+        rollNumber: meta.roll_number || '',
+        email: user.email || '',
+        avatarColor: getRandomGradient(),
+        role: meta.role || (user.email === 'campusconnect@mietjammu.in' ? 'admin' : 'student'),
+      };
+      setCurrentUser(fallback);
+      saveToStorage('campusConnectUser', fallback);
+    }
+  }, []);
 
-  const updateUserProfile = (name, rollNumber) => {
-    setCurrentUser((prev) => ({
-      ...prev,
-      name: name || prev.name || 'Student',
-      rollNumber: rollNumber !== undefined ? rollNumber.toUpperCase() : prev.rollNumber,
-    }));
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data: { session: currentSession } }) => {
+      setSession(currentSession);
+      if (currentSession?.user) {
+        fetchProfile(currentSession.user, currentSession.access_token);
+      }
+      setAuthLoading(false);
+    });
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(
+      (_event, currentSession) => {
+        setSession(currentSession);
+        if (currentSession?.user) {
+          fetchProfile(currentSession.user, currentSession.access_token);
+        } else {
+          setCurrentUser({
+            id: null,
+            name: 'Student',
+            rollNumber: '',
+            email: '',
+            avatarColor: getRandomGradient(),
+          });
+        }
+        setAuthLoading(false);
+      }
+    );
+
+    return () => {
+      subscription?.unsubscribe();
+    };
+  }, [fetchProfile]);
+
+  const login = async (email, password) => {
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email,
+      password,
+    });
+    if (!error && data?.session) {
+      setSession(data.session);
+      const user = data.session.user;
+      const meta = user.user_metadata || {};
+      const updated = {
+        id: user.id,
+        name: meta.full_name || meta.name || 'Student',
+        rollNumber: meta.roll_number || '',
+        email: user.email || '',
+        avatarColor: getRandomGradient(),
+      };
+      setCurrentUser(updated);
+      saveToStorage('campusConnectUser', updated);
+      fetchProfile(user, data.session.access_token);
+    }
+    return { data, error };
   };
 
-  // 2. Friends & Requests State
-  const [friends, setFriends] = useState(() =>
-    loadFromStorage('campusConnectFriends', initialFriends)
-  );
+  const signup = async ({ fullName, rollNumber, email, password }) => {
+    const { data, error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: {
+        data: {
+          full_name: fullName,
+          roll_number: rollNumber,
+        },
+      },
+    });
 
+    if (error) {
+      return { data: null, error };
+    }
+
+    // Detect duplicate email (Supabase returns empty identities array for existing users)
+    if (data?.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+      return {
+        data: null,
+        error: { message: 'An account with this email address already exists. Please sign in instead.' },
+      };
+    }
+
+    // Attempt immediate login if session was not returned directly by signup
+    if (!data?.session) {
+      const loginRes = await supabase.auth.signInWithPassword({ email, password });
+      if (!loginRes.error && loginRes.data?.session) {
+        setSession(loginRes.data.session);
+        const updated = {
+          id: loginRes.data.user.id,
+          name: fullName,
+          rollNumber: rollNumber,
+          email: email,
+          avatarColor: getRandomGradient(),
+        };
+        setCurrentUser(updated);
+        saveToStorage('campusConnectUser', updated);
+        fetchProfile(loginRes.data.user, loginRes.data.session.access_token);
+        return { data: loginRes.data, error: null };
+      } else if (loginRes.error) {
+        return { data: null, error: loginRes.error };
+      }
+    } else {
+      setSession(data.session);
+      const updated = {
+        id: data.user.id,
+        name: fullName,
+        rollNumber: rollNumber,
+        email: email,
+        avatarColor: getRandomGradient(),
+      };
+      setCurrentUser(updated);
+      saveToStorage('campusConnectUser', updated);
+      fetchProfile(data.user, data.session.access_token);
+    }
+
+    return { data, error: null };
+  };
+
+  const logout = async () => {
+    await supabase.auth.signOut();
+    setSession(null);
+    setCurrentUser({
+      id: null,
+      name: 'Student',
+      rollNumber: '',
+      email: '',
+      avatarColor: getRandomGradient(),
+    });
+    localStorage.removeItem('campusConnectUser');
+  };
+
+  const updateUserProfile = async (name, rollNumber) => {
+    const token = session?.access_token;
+    if (token) {
+      try {
+        await fetch(`${API_URL}/auth/me`, {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ name, rollNumber }),
+        });
+      } catch (err) {
+        console.error('Failed to sync profile update with server:', err);
+      }
+    }
+    setCurrentUser((prev) => {
+      const updated = {
+        ...prev,
+        name: name || prev.name || 'Student',
+        rollNumber: rollNumber !== undefined ? rollNumber.toUpperCase() : prev.rollNumber,
+      };
+      saveToStorage('campusConnectUser', updated);
+      return updated;
+    });
+  };
+
+  // ----------------------------------------------------
+  // 2. GLOBAL FEED & POSTS (DATABASE-BACKED)
+  // ----------------------------------------------------
+  const [posts, setPosts] = useState(() => loadFromStorage('campusConnectPosts', initialPosts));
+  const [postsLoading, setPostsLoading] = useState(false);
+  const [comments, setComments] = useState(() => loadFromStorage('campusConnectComments', initialComments));
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const fetchPosts = useCallback(async () => {
+    try {
+      setPostsLoading(true);
+      const token = session?.access_token;
+      const headers = token ? { Authorization: `Bearer ${token}` } : {};
+
+      const response = await fetch(`${API_URL}/posts`, { headers });
+      if (!response.ok) throw new Error('Failed to fetch posts');
+
+      const result = await response.json();
+      if (result.success && Array.isArray(result.data)) {
+        setPosts(result.data);
+        saveToStorage('campusConnectPosts', result.data);
+      }
+    } catch (error) {
+      console.error('Error fetching posts:', error);
+    } finally {
+      setPostsLoading(false);
+    }
+  }, [session]);
+
+  useEffect(() => {
+    fetchPosts();
+  }, [fetchPosts]);
+
+  const addPost = async ({ text, tag, isAnon }) => {
+    if (!text || !text.trim()) {
+      alert('Please enter some text for your post!');
+      return false;
+    }
+
+    const token = session?.access_token;
+    if (!token) {
+      alert('Please sign in to publish a post.');
+      return false;
+    }
+
+    try {
+      const response = await fetch(`${API_URL}/posts`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          text: text.trim(),
+          tag: tag || '',
+          isAnon: Boolean(isAnon),
+        }),
+      });
+
+      const result = await response.json();
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || 'Failed to create post');
+      }
+
+      const newPost = result.data;
+      setPosts((prev) => [newPost, ...prev]);
+      setComments((prev) => ({ ...prev, [newPost.id]: [] }));
+      return newPost.id;
+    } catch (error) {
+      console.error('Error creating post:', error);
+      alert(error.message || 'Could not publish your post. Please try again.');
+      return false;
+    }
+  };
+
+  const likePost = async (postId) => {
+    const token = session?.access_token;
+    if (!token) {
+      alert('Please sign in to like posts.');
+      return;
+    }
+
+    // Optimistic UI update
+    setPosts((prev) =>
+      prev.map((p) => {
+        if (p.id === postId) {
+          const liked = !p.liked;
+          return {
+            ...p,
+            liked,
+            likes: p.likes + (liked ? 1 : -1),
+          };
+        }
+        return p;
+      })
+    );
+
+    try {
+      const res = await fetch(`${API_URL}/posts/${postId}/like`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      const data = await res.json();
+      if (data.success && data.data) {
+        setPosts((prev) =>
+          prev.map((p) => (p.id === postId ? { ...p, liked: data.data.liked, likes: data.data.likes } : p))
+        );
+      }
+    } catch (err) {
+      console.error('Error liking post:', err);
+    }
+  };
+
+  const deletePost = async (postId) => {
+    const token = session?.access_token;
+    if (!token) return;
+
+    if (!window.confirm('Are you sure you want to delete this post?')) return;
+
+    try {
+      const res = await fetch(`${API_URL}/posts/${postId}`, {
+        method: 'DELETE',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      const data = await res.json();
+      if (data.success) {
+        setPosts((prev) => prev.filter((p) => p.id !== postId));
+      } else {
+        alert(data.message || 'Could not delete post');
+      }
+    } catch (err) {
+      console.error('Error deleting post:', err);
+    }
+  };
+
+  const fetchComments = async (postId) => {
+    try {
+      const token = session?.access_token;
+      const headers = token ? { Authorization: `Bearer ${token}` } : {};
+      const res = await fetch(`${API_URL}/posts/${postId}/comments`, { headers });
+      const data = await res.json();
+      if (data.success && Array.isArray(data.data)) {
+        setComments((prev) => ({ ...prev, [postId]: data.data }));
+      }
+    } catch (err) {
+      console.error('Error loading comments:', err);
+    }
+  };
+
+  const addComment = async (postId, parentCommentId, text) => {
+    if (!text || !text.trim()) {
+      alert('Please enter some text for your comment!');
+      return false;
+    }
+
+    const token = session?.access_token;
+    if (!token) {
+      alert('Please sign in to leave a comment.');
+      return false;
+    }
+
+    try {
+      const res = await fetch(`${API_URL}/posts/${postId}/comments`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          text: text.trim(),
+          parentCommentId: parentCommentId || null,
+        }),
+      });
+
+      const data = await res.json();
+      if (data.success && data.data) {
+        const newComment = data.data;
+
+        setComments((prev) => {
+          const postComments = prev[postId] ? [...prev[postId]] : [];
+          if (parentCommentId) {
+            const insertReply = (list) => {
+              return list.map((c) => {
+                if (c.id === parentCommentId) {
+                  return {
+                    ...c,
+                    showReplies: true,
+                    replies: [...(c.replies || []), newComment],
+                  };
+                }
+                if (c.replies && c.replies.length > 0) {
+                  return { ...c, replies: insertReply(c.replies) };
+                }
+                return c;
+              });
+            };
+            return { ...prev, [postId]: insertReply(postComments) };
+          } else {
+            return { ...prev, [postId]: [...postComments, newComment] };
+          }
+        });
+
+        setPosts((prev) =>
+          prev.map((p) => (p.id === postId ? { ...p, comments: (p.comments || 0) + 1 } : p))
+        );
+
+        return newComment.id;
+      }
+    } catch (err) {
+      console.error('Error creating comment:', err);
+      alert('Could not submit comment. Please try again.');
+      return false;
+    }
+  };
+
+  const likeComment = async (postId, commentId) => {
+    const token = session?.access_token;
+    if (!token) return;
+
+    try {
+      const res = await fetch(`${API_URL}/posts/comments/${commentId}/like`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      const data = await res.json();
+      if (data.success && data.data) {
+        setComments((prev) => {
+          const postComments = prev[postId] ? [...prev[postId]] : [];
+          const updateLikes = (list) => {
+            return list.map((c) => {
+              if (c.id === commentId) {
+                return {
+                  ...c,
+                  liked: data.data.liked,
+                  likes: data.data.likes,
+                };
+              }
+              if (c.replies && c.replies.length > 0) {
+                return { ...c, replies: updateLikes(c.replies) };
+              }
+              return c;
+            });
+          };
+          return { ...prev, [postId]: updateLikes(postComments) };
+        });
+      }
+    } catch (err) {
+      console.error('Error liking comment:', err);
+    }
+  };
+
+  const toggleReplies = (postId, commentId) => {
+    setComments((prev) => {
+      const postComments = prev[postId] ? [...prev[postId]] : [];
+      const toggle = (list) => {
+        return list.map((c) => {
+          if (c.id === commentId) {
+            return { ...c, showReplies: !c.showReplies };
+          }
+          if (c.replies && c.replies.length > 0) {
+            return { ...c, replies: toggle(c.replies) };
+          }
+          return c;
+        });
+      };
+      return { ...prev, [postId]: toggle(postComments) };
+    });
+  };
+
+  // ----------------------------------------------------
+  // 3. FRIENDS & REQUESTS STATE
+  // ----------------------------------------------------
+  const [friends, setFriends] = useState(() => loadFromStorage('campusConnectFriends', initialFriends));
   const [friendRequests, setFriendRequests] = useState(() =>
     loadFromStorage('campusConnectFriendRequests', initialFriendRequests)
   );
@@ -120,18 +582,6 @@ export function AppProvider({ children }) {
       return false;
     }
 
-    if (
-      friendRequests.some(
-        (req) =>
-          req.from === roll &&
-          req.to === currentUser.rollNumber &&
-          req.status === 'pending'
-      )
-    ) {
-      alert('This user has already sent you a friend request! Check your pending requests.');
-      return false;
-    }
-
     const newRequest = {
       id: Date.now(),
       from: currentUser.rollNumber || '2025A7R025',
@@ -159,7 +609,6 @@ export function AppProvider({ children }) {
       timestamp: new Date().toISOString(),
       dmHistory: [
         { text: `You are now connected with ${request.fromName}!`, time: 'Now', sender: 'system' },
-        { text: 'Hi there! 👋', time: 'Now', sender: request.fromName },
       ],
     };
 
@@ -183,230 +632,10 @@ export function AppProvider({ children }) {
     }
   };
 
-  // 3. Posts & Feed
-  
-const [posts, setPosts] = useState(() =>
-  loadFromStorage('campusConnectPosts', initialPosts)
-);
-const fetchPosts = async () => {
-  try {
-    const response = await fetch(`${API_URL}/posts`);
-
-    if (!response.ok) {
-      throw new Error('Failed to fetch posts');
-    }
-
-    const result = await response.json();
-
-    if (result.success && Array.isArray(result.data)) {
-      setPosts(result.data);
-    }
-  } catch (error) {
-    console.error('Error fetching posts:', error);
-  }
-};
-
-useEffect(() => {
-  fetchPosts();
-}, []);
-  const [comments, setComments] = useState(() =>
-    loadFromStorage('campusConnectComments', initialComments)
-  );
-
-  const [searchQuery, setSearchQuery] = useState('');
-
-  useEffect(() => {
-    saveToStorage('campusConnectPosts', posts);
-  }, [posts]);
-
-  useEffect(() => {
-    saveToStorage('campusConnectComments', comments);
-  }, [comments]);
-
-  
-const addPost = async ({ text, tag, isAnon, customName, customRoll }) => {
-  if (!text.trim()) {
-    alert('Please enter some text for your post!');
-    return false;
-  }
-
-  const roll = isAnon
-    ? ''
-    : (customRoll || currentUser.rollNumber || '').toUpperCase();
-
-  if (roll && !validateRollNumber(roll)) {
-    alert('Please enter a valid roll number (Format: NNNNANANNN)');
-    return false;
-  }
-
-  const name = isAnon
-    ? 'Anonymous Student'
-    : (customName || currentUser.name || 'Student');
-
-  try {
-    const response = await fetch(`${API_URL}/posts`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        text: text.trim(),
-        author: name,
-        authorRoll: roll,
-        tag: tag || '',
-        isAnon,
-        avatarColor: isAnon
-          ? '#64748b'
-          : currentUser.avatarColor || getRandomGradient(),
-      }),
-    });
-
-    const result = await response.json();
-
-    if (!response.ok || !result.success) {
-      throw new Error(result.message || 'Failed to create post');
-    }
-
-    const newPost = result.data;
-
-    setPosts((prev) => [
-      newPost,
-      ...prev.filter((post) => post.id !== newPost.id),
-    ]);
-
-    setComments((prev) => ({
-      ...prev,
-      [newPost.id]: [],
-    }));
-
-    if (!isAnon && (customName || customRoll)) {
-      updateUserProfile(customName, customRoll);
-    }
-
-    return newPost.id;
-  } catch (error) {
-    console.error('Error creating post:', error);
-    alert('Could not publish your post. Please try again.');
-    return false;
-  }
-};
-
-
-  const likePost = (postId) => {
-    setPosts((prev) =>
-      prev.map((p) => {
-        if (p.id === postId) {
-          const liked = !p.liked;
-          return {
-            ...p,
-            liked,
-            likes: p.likes + (liked ? 1 : -1),
-          };
-        }
-        return p;
-      })
-    );
-  };
-
-  const addComment = (postId, parentCommentId, text) => {
-    if (!text || !text.trim()) {
-      alert('Please enter some text for your comment!');
-      return false;
-    }
-
-    const commentId = Date.now();
-    const isReply = parentCommentId !== null && parentCommentId !== undefined;
-    const authorName = currentUser.name || 'Student';
-
-    const newComment = {
-      id: commentId,
-      author: authorName,
-      authorInitial: authorName.charAt(0).toUpperCase(),
-      avatarColor: currentUser.avatarColor || getRandomGradient(),
-      text: text.trim(),
-      time: formatTime(),
-      likes: 0,
-      liked: false,
-      replies: [],
-      isReply,
-      showReplies: false,
-    };
-
-    setComments((prev) => {
-      const postComments = prev[postId] ? [...prev[postId]] : [];
-
-      if (isReply) {
-        const insertReply = (list) => {
-          return list.map((c) => {
-            if (c.id === parentCommentId) {
-              return {
-                ...c,
-                showReplies: true,
-                replies: [...(c.replies || []), newComment],
-              };
-            }
-            if (c.replies && c.replies.length > 0) {
-              return { ...c, replies: insertReply(c.replies) };
-            }
-            return c;
-          });
-        };
-        return { ...prev, [postId]: insertReply(postComments) };
-      } else {
-        return { ...prev, [postId]: [...postComments, newComment] };
-      }
-    });
-
-    setPosts((prev) =>
-      prev.map((p) => (p.id === postId ? { ...p, comments: p.comments + 1 } : p))
-    );
-
-    return commentId;
-  };
-
-  const likeComment = (postId, commentId) => {
-    setComments((prev) => {
-      const postComments = prev[postId] ? [...prev[postId]] : [];
-      const updateLikes = (list) => {
-        return list.map((c) => {
-          if (c.id === commentId) {
-            const liked = !c.liked;
-            return {
-              ...c,
-              liked,
-              likes: c.likes + (liked ? 1 : -1),
-            };
-          }
-          if (c.replies && c.replies.length > 0) {
-            return { ...c, replies: updateLikes(c.replies) };
-          }
-          return c;
-        });
-      };
-      return { ...prev, [postId]: updateLikes(postComments) };
-    });
-  };
-
-  const toggleReplies = (postId, commentId) => {
-    setComments((prev) => {
-      const postComments = prev[postId] ? [...prev[postId]] : [];
-      const toggle = (list) => {
-        return list.map((c) => {
-          if (c.id === commentId) {
-            return { ...c, showReplies: !c.showReplies };
-          }
-          if (c.replies && c.replies.length > 0) {
-            return { ...c, replies: toggle(c.replies) };
-          }
-          return c;
-        });
-      };
-      return { ...prev, [postId]: toggle(postComments) };
-    });
-  };
-
-  // 4. Communities State
-  const [discoveryPool, setDiscoveryPool] = useState(initialDiscoveryPool);
+  // ----------------------------------------------------
+  // 4. COMMUNITIES STATE
+  // ----------------------------------------------------
+  const [discoveryPool] = useState(initialDiscoveryPool);
   const [joinedCommunities, setJoinedCommunities] = useState(initialJoinedGroups);
   const [myCommunities, setMyCommunities] = useState(initialMyGroups);
   const [groupChats, setGroupChats] = useState(initialGroupChats);
@@ -495,20 +724,11 @@ const addPost = async ({ text, tag, isAnon, customName, customRoll }) => {
       ...prev,
       [groupName]: [...(prev[groupName] || []), { msg: messageText.trim(), time, sender: currentUser.name }],
     }));
-
-    // Simulated response
-    setTimeout(() => {
-      setGroupChats((prev) => ({
-        ...prev,
-        [groupName]: [
-          ...(prev[groupName] || []),
-          { msg: 'Thanks for sharing!', time: formatTime(), sender: 'Community Member' },
-        ],
-      }));
-    }, 1200);
   };
 
-  // 5. Private DMs State
+  // ----------------------------------------------------
+  // 5. DIRECT MESSAGING STATE
+  // ----------------------------------------------------
   const [activeDMRecipient, setActiveDMRecipient] = useState(null);
 
   const sendDM = (friendRoll, text) => {
@@ -528,38 +748,27 @@ const addPost = async ({ text, tag, isAnon, customName, customRoll }) => {
         return f;
       })
     );
-
-    // Auto-reply simulation
-    setTimeout(() => {
-      const replies = [
-        'Thanks for your message!',
-        "That's interesting!",
-        "I'll get back to you soon!",
-        'Great point!',
-        "Let's discuss this more.",
-        '👍 Sounds good!',
-      ];
-      const reply = replies[Math.floor(Math.random() * replies.length)];
-      const replyMsg = { text: reply, time: formatTime(), sender: activeDMRecipient?.name || 'Friend' };
-
-      setFriends((prev) =>
-        prev.map((f) => {
-          if (f.rollNumber === friendRoll) {
-            return {
-              ...f,
-              dmHistory: [...(f.dmHistory || []), replyMsg],
-            };
-          }
-          return f;
-        })
-      );
-    }, 1500);
   };
 
-  // 6. Canteen State
-  const [menu] = useState(canteenMenu);
+  // ----------------------------------------------------
+  // 6. CANTEEN STATE (DATABASE-BACKED)
+  // ----------------------------------------------------
+  const [menu, setMenu] = useState(() => loadFromStorage('campusConnectMenu', canteenMenu));
   const [cart, setCart] = useState([]);
   const [selectedCategory, setSelectedCategory] = useState('all');
+
+  const fetchMenu = useCallback(async () => {
+    try {
+      const res = await fetch(`${API_URL}/canteen/menu`);
+      const data = await res.json();
+      if (data.success && Array.isArray(data.data) && data.data.length > 0) {
+        setMenu(data.data);
+        saveToStorage('campusConnectMenu', data.data);
+      }
+    } catch (err) {
+      console.warn('Could not fetch canteen menu from API, using cached/demo:', err.message);
+    }
+  }, []);
 
   const addToCart = (item) => {
     setCart((prev) => [...prev, item]);
@@ -574,21 +783,57 @@ const addPost = async ({ text, tag, isAnon, customName, customRoll }) => {
       alert('Your cart is empty! Add some items first.');
       return false;
     }
-    const total = cart.reduce((sum, item) => sum + item.p, 0);
+    const total = cart.reduce((sum, item) => sum + (item.p || item.price || 0), 0);
     const orderId = 'ORD' + Math.floor(Math.random() * 10000);
 
     setTimeout(() => {
       alert(
-        `Order placed successfully!\nOrder ID: ${orderId}\nTotal: ₹${total}\nEstimated delivery: 15 minutes`
+        `Order placed successfully!\nOrder ID: ${orderId}\nTotal: ₹${total}\nEstimated pickup: 15 minutes`
       );
       setCart([]);
-    }, 800);
+    }, 600);
     return true;
   };
 
-  // 7. Events State
-  const [events, setEvents] = useState(sampleEvents);
-  const toggleEventRegistration = (eventId) => {
+  // ----------------------------------------------------
+  // 7. EVENTS & ANNOUNCEMENTS (DATABASE-BACKED)
+  // ----------------------------------------------------
+  const [events, setEvents] = useState(() => loadFromStorage('campusConnectEvents', sampleEvents));
+  const [announcements, setAnnouncements] = useState(() => loadFromStorage('campusConnectAnnouncements', sampleAnnouncements));
+
+  const fetchEvents = useCallback(async () => {
+    try {
+      const res = await fetch(`${API_URL}/events`);
+      const data = await res.json();
+      if (data.success && Array.isArray(data.data) && data.data.length > 0) {
+        setEvents(data.data);
+        saveToStorage('campusConnectEvents', data.data);
+      }
+    } catch (err) {
+      console.warn('Could not fetch events from API, using cached/demo:', err.message);
+    }
+  }, []);
+
+  const fetchAnnouncements = useCallback(async () => {
+    try {
+      const res = await fetch(`${API_URL}/announcements`);
+      const data = await res.json();
+      if (data.success && Array.isArray(data.data) && data.data.length > 0) {
+        setAnnouncements(data.data);
+        saveToStorage('campusConnectAnnouncements', data.data);
+      }
+    } catch (err) {
+      console.warn('Could not fetch announcements from API, using cached/demo:', err.message);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchMenu();
+    fetchEvents();
+    fetchAnnouncements();
+  }, [fetchMenu, fetchEvents, fetchAnnouncements]);
+
+  const toggleEventRegistration = async (eventId) => {
     setEvents((prev) =>
       prev.map((evt) => {
         if (evt.id === eventId) {
@@ -596,16 +841,212 @@ const addPost = async ({ text, tag, isAnon, customName, customRoll }) => {
           return {
             ...evt,
             registered,
-            attendees: evt.attendees + (registered ? 1 : -1),
+            attendees: (evt.attendees || 0) + (registered ? 1 : -1),
           };
         }
         return evt;
       })
     );
+
+    try {
+      await fetch(`${API_URL}/events/${eventId}/rsvp`, { method: 'POST' });
+    } catch (e) {
+      // Non-blocking
+    }
   };
 
-  // 8. Announcements State
-  const [announcements] = useState(sampleAnnouncements);
+  // ----------------------------------------------------
+  // 8. ADMIN CONTROL PANEL ACTIONS
+  // ----------------------------------------------------
+  const adminGetOverview = async () => {
+    const token = session?.access_token;
+    if (!token) return { success: false, message: 'Unauthorized' };
+    try {
+      const res = await fetch(`${API_URL}/admin/overview`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      return await res.json();
+    } catch (err) {
+      return { success: false, message: err.message };
+    }
+  };
+
+  const adminAddCanteenItem = async (itemData) => {
+    const token = session?.access_token;
+    if (!token) return { success: false, message: 'Unauthorized' };
+    try {
+      const res = await fetch(`${API_URL}/admin/canteen`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(itemData),
+      });
+      const data = await res.json();
+      if (data.success) {
+        await fetchMenu();
+        return { success: true, data: data.data };
+      }
+      return { success: false, message: data.message };
+    } catch (err) {
+      return { success: false, message: err.message };
+    }
+  };
+
+  const adminUpdateCanteenItem = async (id, itemData) => {
+    const token = session?.access_token;
+    if (!token) return { success: false, message: 'Unauthorized' };
+    try {
+      const res = await fetch(`${API_URL}/admin/canteen/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(itemData),
+      });
+      const data = await res.json();
+      if (data.success) {
+        await fetchMenu();
+        return { success: true, data: data.data };
+      }
+      return { success: false, message: data.message };
+    } catch (err) {
+      return { success: false, message: err.message };
+    }
+  };
+
+  const adminDeleteCanteenItem = async (id) => {
+    const token = session?.access_token;
+    if (!token) return { success: false, message: 'Unauthorized' };
+    try {
+      const res = await fetch(`${API_URL}/admin/canteen/${id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (data.success) {
+        await fetchMenu();
+        return { success: true };
+      }
+      return { success: false, message: data.message };
+    } catch (err) {
+      return { success: false, message: err.message };
+    }
+  };
+
+  const adminAddEvent = async (eventData) => {
+    const token = session?.access_token;
+    if (!token) return { success: false, message: 'Unauthorized' };
+    try {
+      const res = await fetch(`${API_URL}/admin/events`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(eventData),
+      });
+      const data = await res.json();
+      if (data.success) {
+        await fetchEvents();
+        return { success: true, data: data.data };
+      }
+      return { success: false, message: data.message };
+    } catch (err) {
+      return { success: false, message: err.message };
+    }
+  };
+
+  const adminUpdateEvent = async (id, eventData) => {
+    const token = session?.access_token;
+    if (!token) return { success: false, message: 'Unauthorized' };
+    try {
+      const res = await fetch(`${API_URL}/admin/events/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(eventData),
+      });
+      const data = await res.json();
+      if (data.success) {
+        await fetchEvents();
+        return { success: true, data: data.data };
+      }
+      return { success: false, message: data.message };
+    } catch (err) {
+      return { success: false, message: err.message };
+    }
+  };
+
+  const adminDeleteEvent = async (id) => {
+    const token = session?.access_token;
+    if (!token) return { success: false, message: 'Unauthorized' };
+    try {
+      const res = await fetch(`${API_URL}/admin/events/${id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (data.success) {
+        await fetchEvents();
+        return { success: true };
+      }
+      return { success: false, message: data.message };
+    } catch (err) {
+      return { success: false, message: err.message };
+    }
+  };
+
+  const adminAddAnnouncement = async (annData) => {
+    const token = session?.access_token;
+    if (!token) return { success: false, message: 'Unauthorized' };
+    try {
+      const res = await fetch(`${API_URL}/admin/announcements`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(annData),
+      });
+      const data = await res.json();
+      if (data.success) {
+        await fetchAnnouncements();
+        return { success: true, data: data.data };
+      }
+      return { success: false, message: data.message };
+    } catch (err) {
+      return { success: false, message: err.message };
+    }
+  };
+
+  const adminUpdateAnnouncement = async (id, annData) => {
+    const token = session?.access_token;
+    if (!token) return { success: false, message: 'Unauthorized' };
+    try {
+      const res = await fetch(`${API_URL}/admin/announcements/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(annData),
+      });
+      const data = await res.json();
+      if (data.success) {
+        await fetchAnnouncements();
+        return { success: true, data: data.data };
+      }
+      return { success: false, message: data.message };
+    } catch (err) {
+      return { success: false, message: err.message };
+    }
+  };
+
+  const adminDeleteAnnouncement = async (id) => {
+    const token = session?.access_token;
+    if (!token) return { success: false, message: 'Unauthorized' };
+    try {
+      const res = await fetch(`${API_URL}/admin/announcements/${id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (data.success) {
+        await fetchAnnouncements();
+        return { success: true };
+      }
+      return { success: false, message: data.message };
+    } catch (err) {
+      return { success: false, message: err.message };
+    }
+  };
 
   const pendingRequestsCount = friendRequests.filter(
     (req) => req.to === currentUser.rollNumber && req.status === 'pending'
@@ -614,7 +1055,12 @@ const addPost = async ({ text, tag, isAnon, customName, customRoll }) => {
   return (
     <AppContext.Provider
       value={{
-        // User
+        // Auth
+        session,
+        authLoading,
+        login,
+        signup,
+        logout,
         currentUser,
         updateUserProfile,
         // Friends
@@ -626,13 +1072,17 @@ const addPost = async ({ text, tag, isAnon, customName, customRoll }) => {
         acceptFriendRequest,
         declineFriendRequest,
         removeFriend,
-        // Feed & Posts
+        // Global Feed & Posts
         posts,
+        postsLoading,
+        fetchPosts,
         comments,
         searchQuery,
         setSearchQuery,
         addPost,
         likePost,
+        deletePost,
+        fetchComments,
         addComment,
         likeComment,
         toggleReplies,
@@ -663,10 +1113,25 @@ const addPost = async ({ text, tag, isAnon, customName, customRoll }) => {
         addToCart,
         removeFromCart,
         checkout,
+        fetchMenu,
         // Events & Announcements
         events,
+        fetchEvents,
         toggleEventRegistration,
         announcements,
+        fetchAnnouncements,
+        // Admin Capabilities
+        isAdmin: currentUser?.role === 'admin',
+        adminGetOverview,
+        adminAddCanteenItem,
+        adminUpdateCanteenItem,
+        adminDeleteCanteenItem,
+        adminAddEvent,
+        adminUpdateEvent,
+        adminDeleteEvent,
+        adminAddAnnouncement,
+        adminUpdateAnnouncement,
+        adminDeleteAnnouncement,
       }}
     >
       {children}

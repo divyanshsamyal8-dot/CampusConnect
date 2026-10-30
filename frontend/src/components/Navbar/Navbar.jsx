@@ -11,6 +11,7 @@ export default function Navbar({ onToggleMobile }) {
     setSearchQuery,
     commNotificationCount,
     pendingRequestsCount,
+    logout,
   } = useApp();
 
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -159,7 +160,14 @@ export default function Navbar({ onToggleMobile }) {
           {dropdownOpen && (
             <div className="header-dropdown-menu user-dropdown">
               <div className="dropdown-header user-info-header">
-                <div className="user-dropdown-name">{currentUser.name || 'Student'}</div>
+                <div className="user-dropdown-name" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <span>{currentUser.name || 'Student'}</span>
+                  {currentUser.role === 'admin' && (
+                    <span style={{ fontSize: '10px', background: '#7C3AED', color: '#fff', padding: '2px 6px', borderRadius: '4px', fontWeight: 700 }}>
+                      ADMIN
+                    </span>
+                  )}
+                </div>
                 <div className="user-dropdown-roll">
                   {currentUser.rollNumber ? currentUser.rollNumber : 'Roll: Not registered'}
                 </div>
@@ -175,15 +183,30 @@ export default function Navbar({ onToggleMobile }) {
                   <UserIcon size={16} color="#71717A" />
                   <span>My Profile</span>
                 </div>
+                {currentUser.role === 'admin' ? (
+                  <div
+                    className="dropdown-item clickable"
+                    style={{ background: '#F5F3FF', color: '#7C3AED', fontWeight: 600 }}
+                    onClick={() => {
+                      navigate('/admin');
+                      setDropdownOpen(false);
+                    }}
+                  >
+                    <SettingsIcon size={16} color="#7C3AED" />
+                    <span>Admin Control Panel</span>
+                  </div>
+                ) : null}
                 <div
                   className="dropdown-item clickable"
-                  onClick={() => {
-                    navigate('/admin');
+                  style={{ borderTop: '1px solid #F4F4F6', color: '#EF4444' }}
+                  onClick={async () => {
                     setDropdownOpen(false);
+                    await logout();
+                    navigate('/login');
                   }}
                 >
-                  <SettingsIcon size={16} color="#71717A" />
-                  <span>Admin Portal</span>
+                  <span style={{ fontSize: '14px' }}>🚪</span>
+                  <span>Sign Out</span>
                 </div>
               </div>
             </div>

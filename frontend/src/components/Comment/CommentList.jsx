@@ -1,13 +1,19 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Comment from './Comment';
 import { useApp } from '../../context/AppContext';
 import { MessageCircleIcon } from '../Icons/Icons';
 import '../../styles/comments.css';
 
 export default function CommentList({ postId }) {
-  const { comments, addComment } = useApp();
+  const { comments, addComment, fetchComments } = useApp();
   const [commentText, setCommentText] = useState('');
   const [visibleLimit, setVisibleLimit] = useState(3);
+
+  useEffect(() => {
+    if (postId && fetchComments) {
+      fetchComments(postId);
+    }
+  }, [postId, fetchComments]);
 
   const postComments = comments[postId] || [];
 

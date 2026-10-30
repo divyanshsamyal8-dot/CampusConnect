@@ -7,12 +7,15 @@ import {
   removeFriend,
 } from '../controllers/friendController.js';
 
+import { authenticateUser } from '../middleware/authMiddleware.js';
+
 const router = Router();
 
-router.get('/', getFriends);
-router.post('/request', sendFriendRequest);
-router.post('/accept', acceptFriendRequest);
-router.post('/decline', declineFriendRequest);
-router.delete('/:rollNumber', removeFriend);
+// Login required for all friend operations
+router.get('/', authenticateUser, getFriends);
+router.post('/request', authenticateUser, sendFriendRequest);
+router.post('/accept', authenticateUser, acceptFriendRequest);
+router.post('/decline', authenticateUser, declineFriendRequest);
+router.delete('/:rollNumber', authenticateUser, removeFriend);
 
 export default router;

@@ -14,5 +14,8 @@
     "concurrently": "^9.1.2"
   },
   "author": "Campus Connect Team",
-  "license": "MIT"
+  "license": "MIT",
+  "dependencies": {
+    "@supabase/supabase-js": "^2.118.0"
+  }
 }
