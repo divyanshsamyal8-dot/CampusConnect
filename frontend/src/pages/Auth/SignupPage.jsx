@@ -2,10 +2,11 @@ import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { validateRollNumber } from '../../utils/helpers';
+import { SunIcon, MoonIcon } from '../../components/Icons/Icons';
 import '../../styles/auth.css';
 
 export default function SignupPage() {
-  const { session, signup, login } = useApp();
+  const { session, signup, theme, toggleTheme } = useApp();
   const navigate = useNavigate();
 
   const [fullName, setFullName] = useState('');
@@ -51,9 +52,12 @@ export default function SignupPage() {
       return;
     }
 
-    const passwordComplexity = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?`~]).{6,}$/;
+    const passwordComplexity =
+      /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?`~]).{6,}$/;
     if (!passwordComplexity.test(password)) {
-      setError('Password must be at least 6 characters and include an uppercase letter, lowercase letter, number, and special character (e.g. Campus@2025).');
+      setError(
+        'Password must be at least 6 characters and include an uppercase letter, lowercase letter, number, and special character (e.g. Campus@2025).'
+      );
       return;
     }
 
@@ -88,12 +92,21 @@ export default function SignupPage() {
 
   return (
     <div className="auth-page-container">
+      <button
+        type="button"
+        className="header-icon-btn auth-theme-toggle"
+        onClick={toggleTheme}
+        aria-label="Toggle theme"
+      >
+        {theme === 'dark' ? <SunIcon size={18} /> : <MoonIcon size={18} />}
+      </button>
+
       <div className="auth-card">
         <div className="auth-header">
           <div className="auth-logo">
-            <span className="logo-text">
-              c<span className="logo-accent-blue">a</span>mp<span className="logo-accent-purple">u</span>s{' '}
-              c<span className="logo-accent-teal">o</span>nn<span className="logo-accent-amber">e</span>ct
+            <span className="logo-mark">CC</span>
+            <span>
+              Campus<span className="logo-text-accent">Connect</span>
             </span>
           </div>
           <h1 className="auth-title">Create Student Account</h1>
@@ -175,7 +188,7 @@ export default function SignupPage() {
                 required
               />
             </div>
-            <span className="auth-hint">Min. 6 chars with uppercase, lowercase, number & symbol</span>
+            <span className="auth-hint">Min. 6 chars with uppercase, lowercase, number &amp; symbol</span>
           </div>
 
           <div className="auth-field-group">
@@ -196,11 +209,7 @@ export default function SignupPage() {
             </div>
           </div>
 
-          <button
-            type="submit"
-            className="auth-submit-btn"
-            disabled={loading}
-          >
+          <button type="submit" className="auth-submit-btn" disabled={loading}>
             {loading ? 'Creating Account...' : 'Complete Registration'}
           </button>
         </form>

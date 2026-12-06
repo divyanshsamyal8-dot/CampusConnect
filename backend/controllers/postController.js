@@ -1,7 +1,6 @@
 import { pool } from '../config/db.js';
 import { ensureProfile } from '../middleware/authMiddleware.js';
 
-// Helper to format timestamps
 function formatPostTime(date) {
   const d = new Date(date);
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -13,15 +12,43 @@ function formatPostDate(date) {
   if (d.toDateString() === now.toDateString()) {
     return 'Today';
   }
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (d.toDateString() === yesterday.toDateString()) {
+    return 'Yesterday';
+  }
   return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
 }
 
+const AVATAR_PALETTE = ['#EA580C', '#0F766E', '#2563EB', '#7C3AED', '#DB2777', '#D97706'];
+function pickAvatarColor(seed = '') {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i++) {
+    hash = seed.charCodeAt(i) + ((hash << 5) - hash);
+  }
+  return AVATAR_PALETTE[Math.abs(hash) % AVATAR_PALETTE.length];
+}
+
+function sanitizeImages(rawImages) {
+  if (!Array.isArray(rawImages)) return [];
+  return rawImages
+    .slice(0, 6)
+    .filter((img) => img && typeof img.url === 'string' && /^https?:\/\//i.test(img.url))
+    .map((img) => ({
+      url: img.url.trim(),
+      path: typeof img.path === 'string' ? img.path.trim() : '',
+      name: typeof img.name === 'string' ? img.name.trim().slice(0, 120) : 'image',
+      mimeType: typeof img.mimeType === 'string' ? img.mimeType : 'image/jpeg',
+      size: Number(img.size) || 0,
+    }));
+}
+
 /**
- * Get all posts with search, tag filtering, and like status
+ * Get all posts with search, tag filtering, like status, saved status, and image attachments
  */
 export const getPosts = async (req, res) => {
   try {
-    const { search, tag } = req.query;
+    const { search, tag, savedOnly } = req.query;
     const currentUserId = req.user ? req.user.id : null;
 
     let query = `
@@ -29,10 +56,15 @@ export const getPosts = async (req, res) => {
         p.id,
         p.content AS text,
         p.tag,
+        COALESCE(p.images, '[]'::jsonb) AS images,
         p.is_anonymous AS "isAnon",
         p.likes_count AS likes,
         p.comments_count AS comments,
         p.created_at,
+        CASE 
+          WHEN p.is_anonymous THEN NULL 
+          ELSE pr.id 
+        END AS "authorId",
         CASE 
           WHEN p.is_anonymous THEN 'Anonymous Student' 
           ELSE pr.full_name 
@@ -46,28 +78,40 @@ export const getPosts = async (req, res) => {
           ELSE UPPER(LEFT(pr.full_name, 1)) 
         END AS "authorInitial",
         CASE 
-          WHEN p.is_anonymous THEN '#64748b' 
-          ELSE COALESCE(pr.avatar_url, 'linear-gradient(135deg, #4361ee, #3a0ca3)') 
-        END AS "avatarColor",
+          WHEN p.is_anonymous THEN NULL 
+          ELSE pr.avatar_url 
+        END AS "avatarUrl",
         CASE 
           WHEN $1::uuid IS NOT NULL AND pl.user_id IS NOT NULL THEN true 
           ELSE false 
         END AS liked,
         CASE 
+          WHEN $1::uuid IS NOT NULL AND sp.user_id IS NOT NULL THEN true 
+          ELSE false 
+        END AS saved,
+        CASE 
           WHEN $1::uuid IS NOT NULL AND p.user_id = $1::uuid THEN true 
           ELSE false 
         END AS "isOwnPost"
-      FROM posts p
-      JOIN profiles pr ON p.user_id = pr.id
-      LEFT JOIN post_likes pl ON pl.post_id = p.id AND pl.user_id = $1::uuid
+      FROM public.posts p
+      JOIN public.profiles pr ON p.user_id = pr.id
+      LEFT JOIN public.post_likes pl ON pl.post_id = p.id AND pl.user_id = $1::uuid
+      LEFT JOIN public.saved_posts sp ON sp.post_id = p.id AND sp.user_id = $1::uuid
       WHERE 1=1
     `;
 
     const values = [currentUserId];
     let idx = 2;
 
+    if (savedOnly === 'true') {
+      if (!currentUserId) {
+        return res.json({ success: true, count: 0, data: [] });
+      }
+      query += ` AND sp.user_id IS NOT NULL`;
+    }
+
     if (search && search.trim()) {
-      query += ` AND (p.content ILIKE $${idx} OR p.tag ILIKE $${idx} OR (NOT p.is_anonymous AND pr.full_name ILIKE $${idx}))`;
+      query += ` AND (p.content ILIKE $${idx} OR p.tag ILIKE $${idx} OR (NOT p.is_anonymous AND (pr.full_name ILIKE $${idx} OR pr.roll_number ILIKE $${idx})))`;
       values.push(`%${search.trim()}%`);
       idx++;
     }
@@ -84,6 +128,8 @@ export const getPosts = async (req, res) => {
 
     const posts = result.rows.map((row) => ({
       ...row,
+      images: Array.isArray(row.images) ? row.images : [],
+      avatarColor: row.isAnon ? '#78716C' : pickAvatarColor(row.authorRoll || row.author || ''),
       time: formatPostTime(row.created_at),
       date: formatPostDate(row.created_at),
     }));
@@ -96,41 +142,95 @@ export const getPosts = async (req, res) => {
 };
 
 /**
- * Create a new post
+ * Get saved posts for authenticated user
+ */
+export const getSavedPosts = async (req, res) => {
+  req.query.savedOnly = 'true';
+  return getPosts(req, res);
+};
+
+/**
+ * Toggle save/bookmark on a post
+ */
+export const toggleSavePost = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const userId = req.user.id;
+
+    const postCheck = await pool.query('SELECT id FROM public.posts WHERE id = $1', [id]);
+    if (postCheck.rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Post not found' });
+    }
+
+    const existing = await pool.query(
+      'SELECT id FROM public.saved_posts WHERE post_id = $1 AND user_id = $2',
+      [id, userId]
+    );
+
+    let saved = false;
+    if (existing.rows.length > 0) {
+      await pool.query('DELETE FROM public.saved_posts WHERE post_id = $1 AND user_id = $2', [id, userId]);
+      saved = false;
+    } else {
+      await pool.query('INSERT INTO public.saved_posts (post_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [
+        id,
+        userId,
+      ]);
+      saved = true;
+    }
+
+    res.json({ success: true, data: { id, saved } });
+  } catch (error) {
+    console.error('Error toggling saved post:', error.message);
+    res.status(500).json({ success: false, message: 'Failed to save post' });
+  }
+};
+
+/**
+ * Create a new post (text, images, or both)
  */
 export const createPost = async (req, res) => {
   try {
-    const { text, tag, isAnon } = req.body;
+    const { text, tag, isAnon, images } = req.body;
     const userId = req.user.id;
+    const cleanText = typeof text === 'string' ? text.trim() : '';
+    const cleanImages = sanitizeImages(images);
 
-    if (!text || !text.trim()) {
-      return res.status(400).json({ success: false, message: 'Text is required for a post' });
+    if (!cleanText && cleanImages.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Post must contain text or at least one image',
+      });
     }
 
-    // Ensure author has profile record
-    const profile = req.profile || await ensureProfile(req.user);
+    const profile = req.profile || (await ensureProfile(req.user));
 
     const result = await pool.query(
-      `INSERT INTO posts (user_id, content, tag, is_anonymous)
-       VALUES ($1, $2, $3, $4)
+      `INSERT INTO public.posts (user_id, content, tag, is_anonymous, images)
+       VALUES ($1, $2, $3, $4, $5::jsonb)
        RETURNING *;`,
-      [userId, text.trim(), tag || '', Boolean(isAnon)]
+      [userId, cleanText, tag || '', Boolean(isAnon), JSON.stringify(cleanImages)]
     );
 
     const newPost = result.rows[0];
+    const isAnonymous = Boolean(newPost.is_anonymous);
 
     const formatted = {
       id: newPost.id,
       text: newPost.content,
       tag: newPost.tag,
-      isAnon: newPost.is_anonymous,
-      likes: newPost.likes_count,
+      images: Array.isArray(newPost.images) ? newPost.images : cleanImages,
+      isAnon: isAnonymous,
+      likes: newPost.likes_count || 0,
       liked: false,
-      comments: newPost.comments_count,
-      author: newPost.is_anonymous ? 'Anonymous Student' : profile.full_name,
-      authorRoll: newPost.is_anonymous ? '' : profile.roll_number,
-      authorInitial: newPost.is_anonymous ? 'A' : (profile.full_name ? profile.full_name.charAt(0).toUpperCase() : 'S'),
-      avatarColor: newPost.is_anonymous ? '#64748b' : (profile.avatar_url || 'linear-gradient(135deg, #4361ee, #3a0ca3)'),
+      saved: false,
+      comments: newPost.comments_count || 0,
+      authorId: isAnonymous ? null : profile.id,
+      author: isAnonymous ? 'Anonymous Student' : profile.full_name,
+      authorRoll: isAnonymous ? '' : profile.roll_number,
+      authorInitial: isAnonymous ? 'A' : profile.full_name ? profile.full_name.charAt(0).toUpperCase() : 'S',
+      avatarUrl: isAnonymous ? null : profile.avatar_url || null,
+      avatarColor: isAnonymous ? '#78716C' : pickAvatarColor(profile.roll_number || profile.full_name || ''),
       isOwnPost: true,
       time: formatPostTime(newPost.created_at),
       date: formatPostDate(newPost.created_at),
@@ -152,15 +252,13 @@ export const likePost = async (req, res) => {
     const { id } = req.params;
     const userId = req.user.id;
 
-    // Check if post exists
-    const postCheck = await pool.query('SELECT id, likes_count FROM posts WHERE id = $1', [id]);
+    const postCheck = await pool.query('SELECT id, likes_count FROM public.posts WHERE id = $1', [id]);
     if (postCheck.rows.length === 0) {
       return res.status(404).json({ success: false, message: 'Post not found' });
     }
 
-    // Check existing like
     const existingLike = await pool.query(
-      'SELECT 1 FROM post_likes WHERE post_id = $1 AND user_id = $2',
+      'SELECT 1 FROM public.post_likes WHERE post_id = $1 AND user_id = $2',
       [id, userId]
     );
 
@@ -168,19 +266,17 @@ export const likePost = async (req, res) => {
     let newLikes = postCheck.rows[0].likes_count;
 
     if (existingLike.rows.length > 0) {
-      // Unlike
-      await pool.query('DELETE FROM post_likes WHERE post_id = $1 AND user_id = $2', [id, userId]);
+      await pool.query('DELETE FROM public.post_likes WHERE post_id = $1 AND user_id = $2', [id, userId]);
       const upd = await pool.query(
-        'UPDATE posts SET likes_count = GREATEST(likes_count - 1, 0) WHERE id = $1 RETURNING likes_count',
+        'UPDATE public.posts SET likes_count = GREATEST(likes_count - 1, 0) WHERE id = $1 RETURNING likes_count',
         [id]
       );
       liked = false;
       newLikes = upd.rows[0].likes_count;
     } else {
-      // Like
-      await pool.query('INSERT INTO post_likes (post_id, user_id) VALUES ($1, $2)', [id, userId]);
+      await pool.query('INSERT INTO public.post_likes (post_id, user_id) VALUES ($1, $2)', [id, userId]);
       const upd = await pool.query(
-        'UPDATE posts SET likes_count = likes_count + 1 WHERE id = $1 RETURNING likes_count',
+        'UPDATE public.posts SET likes_count = likes_count + 1 WHERE id = $1 RETURNING likes_count',
         [id]
       );
       liked = true;
@@ -210,7 +306,7 @@ export const deletePost = async (req, res) => {
     const userId = req.user.id;
 
     const result = await pool.query(
-      'DELETE FROM posts WHERE id = $1 AND user_id = $2 RETURNING id',
+      'DELETE FROM public.posts WHERE id = $1 AND user_id = $2 RETURNING id',
       [id, userId]
     );
 
@@ -249,30 +345,34 @@ export const getComments = async (req, res) => {
           ELSE pr.full_name 
         END AS author,
         CASE 
+          WHEN c.is_anonymous THEN '' 
+          ELSE pr.roll_number 
+        END AS "authorRoll",
+        CASE 
           WHEN c.is_anonymous THEN 'A' 
           ELSE UPPER(LEFT(pr.full_name, 1)) 
         END AS "authorInitial",
         CASE 
-          WHEN c.is_anonymous THEN '#64748b' 
-          ELSE COALESCE(pr.avatar_url, 'linear-gradient(135deg, #7209b7, #ef476f)') 
-        END AS "avatarColor",
+          WHEN c.is_anonymous THEN NULL 
+          ELSE pr.avatar_url 
+        END AS "avatarUrl",
         CASE 
           WHEN $1::uuid IS NOT NULL AND cl.user_id IS NOT NULL THEN true 
           ELSE false 
         END AS liked,
-        (SELECT COUNT(*)::int FROM comment_likes WHERE comment_id = c.id) AS likes
-      FROM comments c
-      JOIN profiles pr ON c.user_id = pr.id
-      LEFT JOIN comment_likes cl ON cl.comment_id = c.id AND cl.user_id = $1::uuid
+        (SELECT COUNT(*)::int FROM public.comment_likes WHERE comment_id = c.id) AS likes
+      FROM public.comments c
+      JOIN public.profiles pr ON c.user_id = pr.id
+      LEFT JOIN public.comment_likes cl ON cl.comment_id = c.id AND cl.user_id = $1::uuid
       WHERE c.post_id = $2
       ORDER BY c.created_at ASC;
     `;
 
     const result = await pool.query(query, [currentUserId, id]);
 
-    // Build comment tree (nest replies under parents)
     const rawComments = result.rows.map((row) => ({
       ...row,
+      avatarColor: row.isAnon ? '#78716C' : pickAvatarColor(row.authorRoll || row.author || ''),
       time: formatPostTime(row.created_at),
       replies: [],
       isReply: Boolean(row.parentCommentId),
@@ -314,35 +414,36 @@ export const addComment = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Text is required for a comment' });
     }
 
-    const profile = req.profile || await ensureProfile(req.user);
+    const profile = req.profile || (await ensureProfile(req.user));
 
-    // Verify post exists
-    const postCheck = await pool.query('SELECT id FROM posts WHERE id = $1', [id]);
+    const postCheck = await pool.query('SELECT id FROM public.posts WHERE id = $1', [id]);
     if (postCheck.rows.length === 0) {
       return res.status(404).json({ success: false, message: 'Post not found' });
     }
 
     const result = await pool.query(
-      `INSERT INTO comments (post_id, user_id, content, parent_comment_id, is_anonymous)
+      `INSERT INTO public.comments (post_id, user_id, content, parent_comment_id, is_anonymous)
        VALUES ($1, $2, $3, $4, $5)
        RETURNING *;`,
       [id, userId, text.trim(), parentCommentId || null, Boolean(isAnon)]
     );
 
-    // Increment post comments count
-    await pool.query('UPDATE posts SET comments_count = comments_count + 1 WHERE id = $1', [id]);
+    await pool.query('UPDATE public.posts SET comments_count = comments_count + 1 WHERE id = $1', [id]);
 
     const newComment = result.rows[0];
+    const isAnonymous = Boolean(newComment.is_anonymous);
 
     const formatted = {
       id: newComment.id,
       postId: newComment.post_id,
       parentCommentId: newComment.parent_comment_id,
       text: newComment.content,
-      isAnon: newComment.is_anonymous,
-      author: newComment.is_anonymous ? 'Anonymous Student' : profile.full_name,
-      authorInitial: newComment.is_anonymous ? 'A' : (profile.full_name ? profile.full_name.charAt(0).toUpperCase() : 'S'),
-      avatarColor: newComment.is_anonymous ? '#64748b' : (profile.avatar_url || 'linear-gradient(135deg, #7209b7, #ef476f)'),
+      isAnon: isAnonymous,
+      author: isAnonymous ? 'Anonymous Student' : profile.full_name,
+      authorRoll: isAnonymous ? '' : profile.roll_number,
+      authorInitial: isAnonymous ? 'A' : profile.full_name ? profile.full_name.charAt(0).toUpperCase() : 'S',
+      avatarUrl: isAnonymous ? null : profile.avatar_url || null,
+      avatarColor: isAnonymous ? '#78716C' : pickAvatarColor(profile.roll_number || profile.full_name || ''),
       likes: 0,
       liked: false,
       replies: [],
@@ -368,20 +469,29 @@ export const likeComment = async (req, res) => {
     const userId = req.user.id;
 
     const existing = await pool.query(
-      'SELECT 1 FROM comment_likes WHERE comment_id = $1 AND user_id = $2',
+      'SELECT 1 FROM public.comment_likes WHERE comment_id = $1 AND user_id = $2',
       [commentId, userId]
     );
 
     let liked = false;
     if (existing.rows.length > 0) {
-      await pool.query('DELETE FROM comment_likes WHERE comment_id = $1 AND user_id = $2', [commentId, userId]);
+      await pool.query('DELETE FROM public.comment_likes WHERE comment_id = $1 AND user_id = $2', [
+        commentId,
+        userId,
+      ]);
       liked = false;
     } else {
-      await pool.query('INSERT INTO comment_likes (comment_id, user_id) VALUES ($1, $2)', [commentId, userId]);
+      await pool.query('INSERT INTO public.comment_likes (comment_id, user_id) VALUES ($1, $2)', [
+        commentId,
+        userId,
+      ]);
       liked = true;
     }
 
-    const countRes = await pool.query('SELECT COUNT(*)::int AS count FROM comment_likes WHERE comment_id = $1', [commentId]);
+    const countRes = await pool.query(
+      'SELECT COUNT(*)::int AS count FROM public.comment_likes WHERE comment_id = $1',
+      [commentId]
+    );
     const likes = countRes.rows[0].count;
 
     res.json({ success: true, data: { commentId, liked, likes } });

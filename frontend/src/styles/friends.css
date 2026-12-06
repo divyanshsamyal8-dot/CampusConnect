@@ -1,152 +1,105 @@
-/* Friends System Styles - Clean Minimalist */
+/* Friends & Student Directory */
 .friends-container {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 20px;
-  animation: fadeIn 0.2s ease-out;
 }
 
 .friend-search-card {
-  grid-column: span 2;
+  margin-bottom: 20px;
 }
 
 .friend-item {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 16px;
-  background: #FFFFFF;
-  border-radius: 16px;
-  border: 1px solid var(--border-subtle);
-  transition: var(--transition);
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
   margin-bottom: 10px;
+  transition: var(--transition);
 }
 
 .friend-item:hover {
-  box-shadow: var(--shadow-sm);
-  border-color: #D4D4D8;
-}
-
-.friend-avatar {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 16px;
-  color: white;
-  font-weight: 700;
-  flex-shrink: 0;
+  border-color: var(--primary-soft-border);
+  background: var(--card);
 }
 
 .friend-info {
   flex: 1;
+  min-width: 0;
 }
 
 .friend-name {
-  font-weight: 700;
   font-size: 14.5px;
+  font-weight: 700;
   color: var(--text-primary);
-  margin-bottom: 3px;
 }
 
 .friend-roll {
   font-size: 12px;
   color: var(--text-secondary);
-  font-family: monospace;
-  background: #F4F4F6;
-  padding: 2px 7px;
-  border-radius: 4px;
-  display: inline-block;
-}
-
-.friend-actions {
-  display: flex;
-  gap: 8px;
-}
-
-.friend-action-btn {
-  padding: 7px 14px;
-  border-radius: var(--radius-pill);
-  border: none;
-  cursor: pointer;
-  font-weight: 600;
-  font-size: 12.5px;
-  transition: var(--transition);
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.friend-action-btn.accept {
-  background: #10B981;
-  color: white;
-}
-
-.friend-action-btn.accept:hover {
-  background: #059669;
-}
-
-.friend-action-btn.decline {
-  background: #F4F4F6;
-  color: #52525B;
-}
-
-.friend-action-btn.decline:hover {
-  background: #E4E4E7;
-}
-
-.friend-action-btn.message {
-  background: #2563EB;
-  color: white;
-}
-
-.friend-action-btn.message:hover {
-  background: #1D4ED8;
-}
-
-.friend-action-btn.remove {
-  background: #FEE2E2;
-  color: #DC2626;
-}
-
-.friend-action-btn.remove:hover {
-  background: #FECACA;
+  font-family: 'Geist Mono', monospace;
 }
 
 .friend-status {
   font-size: 11.5px;
-  padding: 3px 9px;
-  border-radius: var(--radius-pill);
   font-weight: 600;
-  margin-top: 4px;
-  display: inline-block;
+  margin-top: 2px;
 }
 
-.status-pending {
-  background: #FEF3C7;
-  color: #B45309;
+.friend-status.status-pending {
+  color: var(--warning);
 }
 
-.status-friends {
-  background: #D1FAE5;
-  color: #047857;
+.friend-status.status-friends {
+  color: var(--success);
 }
 
-.status-online {
-  background: #DCFCE7;
-  color: #15803D;
+.friend-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
 }
 
-.status-offline {
-  background: #F4F4F6;
-  color: #71717A;
+.friend-action-btn {
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: var(--transition);
 }
 
-.no-friends-message {
-  text-align: center;
-  padding: 36px 20px;
-  color: var(--text-secondary);
-  font-size: 14px;
+.friend-action-btn.accept,
+.friend-action-btn.message {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #FFFFFF;
+}
+
+.friend-action-btn.accept:hover,
+.friend-action-btn.message:hover {
+  background: var(--primary-hover);
+}
+
+.friend-action-btn.decline:hover,
+.friend-action-btn.remove:hover {
+  background: var(--danger-soft);
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+@media (max-width: 900px) {
+  .friends-container {
+    grid-template-columns: 1fr;
+  }
 }

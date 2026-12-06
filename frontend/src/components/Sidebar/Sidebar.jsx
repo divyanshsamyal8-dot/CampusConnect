@@ -1,162 +1,199 @@
 import React from 'react';
-import { NavLink } from 'react-router-dom';
+import { NavLink, useLocation } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
+import Avatar from '../Common/Avatar';
 import NotificationBadge from '../Notification/NotificationBadge';
 import {
   HomeIcon,
+  CompassIcon,
   GlobeIcon,
   MessageSquareIcon,
   UsersIcon,
   AnnouncementIcon,
+  CalendarIcon,
+  BookmarkIcon,
   UtensilsIcon,
   ShieldIcon,
   HelpCircleIcon,
-  CalendarIcon,
-  UserIcon,
   SettingsIcon,
 } from '../Icons/Icons';
 import '../../styles/sidebar.css';
 
-export default function Sidebar({ mobileOpen, onCloseMobile }) {
+export default function Sidebar({ mobileOpen, onCloseMobile, collapsed }) {
   const {
     currentUser,
-    commNotificationCount,
+    isAdmin,
     pendingRequestsCount,
+    totalUnreadDMs,
   } = useApp();
 
+  const location = useLocation();
   const handleNavClick = () => {
     if (onCloseMobile) onCloseMobile();
   };
 
+  const isMessagesActive =
+    location.pathname.startsWith('/messages') || location.pathname.startsWith('/chat');
+
   return (
-    <aside className={`sidebar ${mobileOpen ? 'mobile-open' : ''}`}>
+    <aside className={`sidebar ${mobileOpen ? 'mobile-open' : ''} ${collapsed ? 'collapsed' : ''}`}>
       <div className="sidebar-nav-container">
-        {/* Primary Navigation Section */}
+        {/* Community & Social */}
         <div className="nav-group">
+          <div className="sidebar-section-label">{collapsed ? 'SOC' : 'Community'}</div>
+
           <NavLink
             to="/"
+            end
             className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
             onClick={handleNavClick}
-            end
+            title="Home"
           >
-            <HomeIcon size={19} className="sidebar-icon" />
-            <span className="sidebar-label">home / global feed</span>
+            <HomeIcon size={18} className="sidebar-icon" />
+            <span className="sidebar-label">Home</span>
+          </NavLink>
+
+          <NavLink
+            to="/feed"
+            className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
+            onClick={handleNavClick}
+            title="Campus Feed"
+          >
+            <CompassIcon size={18} className="sidebar-icon" />
+            <span className="sidebar-label">Campus Feed</span>
           </NavLink>
 
           <NavLink
             to="/communities"
             className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
             onClick={handleNavClick}
+            title="Communities"
           >
-            <GlobeIcon size={19} className="sidebar-icon" />
-            <span className="sidebar-label">communities</span>
-            <NotificationBadge count={commNotificationCount} />
+            <GlobeIcon size={18} className="sidebar-icon" />
+            <span className="sidebar-label">Communities</span>
           </NavLink>
 
           <NavLink
-            to="/chat"
-            className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
+            to="/messages"
+            className={() => `sidebar-link ${isMessagesActive ? 'active' : ''}`}
             onClick={handleNavClick}
+            title="Messages"
           >
-            <MessageSquareIcon size={19} className="sidebar-icon" />
-            <span className="sidebar-label">private dms</span>
+            <MessageSquareIcon size={18} className="sidebar-icon" />
+            <span className="sidebar-label">Messages</span>
+            <NotificationBadge count={totalUnreadDMs} />
           </NavLink>
 
           <NavLink
             to="/friends"
             className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
             onClick={handleNavClick}
+            title="Friends"
           >
-            <UsersIcon size={19} className="sidebar-icon" />
-            <span className="sidebar-label">friends</span>
+            <UsersIcon size={18} className="sidebar-icon" />
+            <span className="sidebar-label">Friends</span>
             <NotificationBadge count={pendingRequestsCount} />
           </NavLink>
+
+          <NavLink
+            to="/saved"
+            className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
+            onClick={handleNavClick}
+            title="Saved Posts"
+          >
+            <BookmarkIcon size={18} className="sidebar-icon" />
+            <span className="sidebar-label">Saved Posts</span>
+          </NavLink>
+        </div>
+
+        {/* Campus Life & Services */}
+        <div className="nav-group resources-group">
+          <div className="sidebar-section-label">{collapsed ? 'CMP' : 'Campus Life'}</div>
 
           <NavLink
             to="/announcements"
             className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
             onClick={handleNavClick}
+            title="Announcements"
           >
-            <AnnouncementIcon size={19} className="sidebar-icon" />
-            <span className="sidebar-label">announcements</span>
-          </NavLink>
-
-          <NavLink
-            to="/canteen"
-            className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
-            onClick={handleNavClick}
-          >
-            <UtensilsIcon size={19} className="sidebar-icon" />
-            <span className="sidebar-label">canteen</span>
-          </NavLink>
-
-          <NavLink
-            to="/support"
-            className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
-            onClick={handleNavClick}
-          >
-            <ShieldIcon size={19} className="sidebar-icon" />
-            <span className="sidebar-label">support desk</span>
-          </NavLink>
-        </div>
-
-        {/* Resources Divider & Group */}
-        <div className="nav-group resources-group">
-          <div className="resources-divider-label">RESOURCES</div>
-
-          <NavLink
-            to="/questions"
-            className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
-            onClick={handleNavClick}
-          >
-            <HelpCircleIcon size={19} className="sidebar-icon" />
-            <span className="sidebar-label">questions & answers</span>
+            <AnnouncementIcon size={18} className="sidebar-icon" />
+            <span className="sidebar-label">Announcements</span>
           </NavLink>
 
           <NavLink
             to="/events"
             className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
             onClick={handleNavClick}
+            title="Events"
           >
-            <CalendarIcon size={19} className="sidebar-icon" />
-            <span className="sidebar-label">campus events</span>
+            <CalendarIcon size={18} className="sidebar-icon" />
+            <span className="sidebar-label">Events</span>
           </NavLink>
 
           <NavLink
-            to="/profile"
+            to="/questions"
             className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
             onClick={handleNavClick}
+            title="Q&A"
           >
-            <UserIcon size={19} className="sidebar-icon" />
-            <span className="sidebar-label">my profile</span>
+            <HelpCircleIcon size={18} className="sidebar-icon" />
+            <span className="sidebar-label">Q&amp;A</span>
           </NavLink>
 
           <NavLink
-            to="/admin"
+            to="/canteen"
             className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
             onClick={handleNavClick}
+            title="Canteen"
           >
-            <SettingsIcon size={19} className="sidebar-icon" />
-            <span className="sidebar-label">admin portal</span>
+            <UtensilsIcon size={18} className="sidebar-icon" />
+            <span className="sidebar-label">Canteen</span>
           </NavLink>
+
+          <NavLink
+            to="/support"
+            className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
+            onClick={handleNavClick}
+            title="Support Desk"
+          >
+            <ShieldIcon size={18} className="sidebar-icon" />
+            <span className="sidebar-label">Support Desk</span>
+          </NavLink>
+
+          {isAdmin && (
+            <NavLink
+              to="/admin"
+              className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
+              onClick={handleNavClick}
+              title="Admin Portal"
+            >
+              <SettingsIcon size={18} className="sidebar-icon" />
+              <span className="sidebar-label">Admin Portal</span>
+            </NavLink>
+          )}
         </div>
       </div>
 
       <div className="sidebar-bottom">
-        <div className="sidebar-user-card">
-          <div
-            className="sidebar-user-avatar"
-            style={{ backgroundColor: currentUser.avatarColor || '#2563EB' }}
-          >
-            {currentUser.name ? currentUser.name.charAt(0).toUpperCase() : 'S'}
-          </div>
+        <NavLink
+          to="/profile"
+          className="sidebar-user-card"
+          onClick={handleNavClick}
+          title={currentUser.name || 'My Profile'}
+        >
+          <Avatar
+            src={currentUser.avatarUrl}
+            name={currentUser.name}
+            color={currentUser.avatarColor}
+            size={34}
+          />
           <div className="sidebar-user-details">
             <div className="sidebar-user-name">{currentUser.name || 'Student'}</div>
             <div className="sidebar-user-meta">
-              {currentUser.rollNumber || 'campus connect v2.2'}
+              {currentUser.rollNumber || 'View Profile'}
             </div>
           </div>
-        </div>
+        </NavLink>
       </div>
     </aside>
   );

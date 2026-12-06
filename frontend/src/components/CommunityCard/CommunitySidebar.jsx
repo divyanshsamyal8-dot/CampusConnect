@@ -17,9 +17,7 @@ export default function CommunitySidebar() {
 
   return (
     <div className="comm-sidebar">
-      <div className="comm-section-title">
-        <span>🌟</span> JOINED COMMUNITIES
-      </div>
+      <div className="comm-section-title">Joined Communities</div>
       <div id="joined-list">
         {joinedCommunities.map((g) => (
           <div
@@ -27,37 +25,18 @@ export default function CommunitySidebar() {
             className={`group-item ${currentGroup === g ? 'active' : ''}`}
             onClick={() => setCurrentGroup(g)}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <div
-                style={{
-                  width: '36px',
-                  height: '36px',
-                  background: 'var(--gradient-1)',
-                  borderRadius: '10px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: 'white',
-                  fontSize: '16px',
-                }}
-              >
-                👥
-              </div>
-              <span># {g}</span>
-            </div>
+            <span># {g}</span>
             <span className="tag tag-joined">Joined</span>
           </div>
         ))}
         {joinedCommunities.length === 0 && (
-          <div style={{ fontSize: '13px', color: '#94a3b8', fontStyle: 'italic', padding: '10px' }}>
+          <div style={{ fontSize: '12.5px', color: 'var(--text-muted)', padding: '6px 8px' }}>
             No joined communities yet.
           </div>
         )}
       </div>
 
-      <div className="comm-section-title">
-        <span>👑</span> MY COMMUNITIES
-      </div>
+      <div className="comm-section-title">My Communities</div>
       <div id="my-comm-list">
         {myCommunities.map((g) => (
           <div
@@ -65,63 +44,26 @@ export default function CommunitySidebar() {
             className={`group-item ${currentGroup === g ? 'active' : ''}`}
             onClick={() => setCurrentGroup(g)}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <div
-                style={{
-                  width: '36px',
-                  height: '36px',
-                  background: 'var(--gradient-3)',
-                  borderRadius: '10px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: 'white',
-                  fontSize: '16px',
-                }}
-              >
-                👑
-              </div>
-              <span># {g}</span>
-            </div>
+            <span># {g}</span>
             <span className="tag tag-my">Owner</span>
           </div>
         ))}
         {myCommunities.length === 0 && (
-          <div style={{ fontSize: '13px', color: '#94a3b8', fontStyle: 'italic', padding: '10px' }}>
-            You haven't created any groups yet.
+          <div style={{ fontSize: '12.5px', color: 'var(--text-muted)', padding: '6px 8px' }}>
+            You haven&apos;t created any groups yet.
           </div>
         )}
       </div>
 
-      <hr style={{ border: 0, borderTop: '1px solid #e2e8f0', margin: '20px 0' }} />
+      <hr style={{ border: 0, borderTop: '1px solid var(--border)', margin: '14px 0' }} />
 
-      <div className="comm-section-title">
-        <span>🔍</span> DISCOVER NEW
-      </div>
+      <div className="comm-section-title">Discover Campus Groups</div>
       <div id="discovery-list">
         {availableDiscovery.map((g) => (
           <div key={g} className="group-item" onClick={() => joinGroup(g)}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <div
-                style={{
-                  width: '36px',
-                  height: '36px',
-                  background: 'var(--gradient-4)',
-                  borderRadius: '10px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: 'white',
-                  fontSize: '16px',
-                }}
-              >
-                👥
-              </div>
-              <span># {g}</span>
-            </div>
+            <span># {g}</span>
             <button
-              className="add-to-cart"
-              style={{ padding: '6px 15px', fontSize: '12px' }}
+              className="btn btn-sm btn-secondary"
               onClick={(e) => {
                 e.stopPropagation();
                 joinGroup(g);
@@ -132,8 +74,8 @@ export default function CommunitySidebar() {
           </div>
         ))}
         {availableDiscovery.length === 0 && (
-          <div style={{ fontSize: '13px', color: '#94a3b8', fontStyle: 'italic', padding: '10px' }}>
-            You've joined all available communities!
+          <div style={{ fontSize: '12.5px', color: 'var(--text-muted)', padding: '6px 8px' }}>
+            You&apos;ve joined all available communities!
           </div>
         )}
       </div>

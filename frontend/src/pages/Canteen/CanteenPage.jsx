@@ -22,105 +22,86 @@ export default function CanteenPage() {
 
   const cartTotal = cart.reduce((sum, item) => sum + (item.p || item.price || 0), 0);
 
-  const handleCheckout = () => {
-    if (cart.length === 0) {
-      alert('Your cart is empty! Add some items first.');
-      return;
-    }
+  const handleCheckout = async () => {
+    if (cart.length === 0 || processing) return;
     setProcessing(true);
-    checkout();
-    setTimeout(() => {
-      setProcessing(false);
-    }, 1200);
+    await checkout();
+    setProcessing(false);
   };
 
   return (
-    <div className="view-section">
-      <h1 className="section-header">Campus Connect Canteen</h1>
+    <div className="view-section" style={{ maxWidth: 1120, margin: '0 auto' }}>
+      <h1 className="section-header">Campus Canteen</h1>
+      <p className="page-subtitle">
+        Browse today&apos;s fresh menu and place quick pickup orders between classes.
+      </p>
 
       <div className="canteen-grid">
         {/* Menu Section */}
-        <div className="card">
+        <div className="card" style={{ marginBottom: 0 }}>
           <div
             style={{
               display: 'flex',
               justifyContent: 'space-between',
               alignItems: 'center',
-              marginBottom: '20px',
+              marginBottom: '18px',
               flexWrap: 'wrap',
               gap: '10px',
             }}
           >
-            <h3 style={{ margin: 0, fontSize: '24px', color: '#2d3748' }}>
-              🍽️ Today's Menu
+            <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 700, color: 'var(--text-primary)' }}>
+              Today&apos;s Menu
             </h3>
-            <div>
-              <select
-                style={{ margin: 0, width: '160px' }}
-                value={selectedCategory}
-                onChange={(e) => setSelectedCategory(e.target.value)}
-              >
-                <option value="all">All Items</option>
-                <option value="snacks">Snacks</option>
-                <option value="meals">Meals</option>
-                <option value="drinks">Drinks</option>
-                <option value="desserts">Desserts</option>
-                <option value="combos">Combos</option>
-              </select>
-            </div>
+            <select
+              style={{ margin: 0, width: '165px' }}
+              value={selectedCategory}
+              onChange={(e) => setSelectedCategory(e.target.value)}
+            >
+              <option value="all">All Categories</option>
+              <option value="snacks">Snacks</option>
+              <option value="meals">Meals</option>
+              <option value="drinks">Drinks</option>
+              <option value="desserts">Desserts</option>
+              <option value="combos">Combos</option>
+            </select>
           </div>
 
           <div id="menu-container">
-            {filteredMenu.map((item, idx) => (
-              <div key={item.id ?? idx} className="menu-item">
-                <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
-                  <div
-                    style={{
-                      width: '50px',
-                      height: '50px',
-                      background: `var(--gradient-${(idx % 4) + 1})`,
-                      borderRadius: '10px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      color: 'white',
-                      fontSize: '24px',
-                    }}
-                  >
-                    {item.icon || '🍽️'}
-                  </div>
-                  <div>
-                    <div className="menu-item-name">{item.name || item.n}</div>
-                    <div style={{ fontSize: '13px', color: '#94a3b8' }}>
-                      {item.category.charAt(0).toUpperCase() + item.category.slice(1)}
+            {filteredMenu.length > 0 ? (
+              filteredMenu.map((item, idx) => (
+                <div key={item.id ?? idx} className="menu-item">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                    <div className="menu-item-icon">{item.icon || '🍽️'}</div>
+                    <div>
+                      <div className="menu-item-name">{item.name || item.n}</div>
+                      <div style={{ fontSize: '12.5px', color: 'var(--text-secondary)' }}>
+                        {item.category.charAt(0).toUpperCase() + item.category.slice(1)}
+                      </div>
                     </div>
                   </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                    <div className="menu-item-price">₹{item.price || item.p}</div>
+                    <button className="add-to-cart" onClick={() => addToCart(item)}>
+                      Add +
+                    </button>
+                  </div>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
-                  <div className="menu-item-price">₹{item.price || item.p}</div>
-                  <button className="add-to-cart" onClick={() => addToCart(item)}>
-                    Add +
-                  </button>
-                </div>
+              ))
+            ) : (
+              <div className="empty-state">
+                <div className="empty-state-title">No items in this category</div>
               </div>
-            ))}
+            )}
           </div>
         </div>
 
         {/* Cart Section */}
-        <div className="card" style={{ borderTop: '6px solid var(--success)' }}>
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '10px',
-              marginBottom: '20px',
-            }}
-          >
-            <div style={{ fontSize: '30px' }}>🛒</div>
-            <h3 style={{ margin: 0, fontSize: '24px', color: '#2d3748' }}>
-              Your Cart
+        <div className="card" style={{ borderTop: '4px solid var(--primary)', marginBottom: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
+            <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 700, color: 'var(--text-primary)' }}>
+              Your Order Cart
             </h3>
+            <span className="badge-pill">{cart.length} items</span>
           </div>
 
           <div className="cart-items-container">
@@ -128,27 +109,17 @@ export default function CanteenPage() {
               cart.map((item, idx) => (
                 <div key={idx} className="cart-item">
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    <div
-                      style={{
-                        width: '40px',
-                        height: '40px',
-                        background: `var(--gradient-${(idx % 4) + 1})`,
-                        borderRadius: '8px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        color: 'white',
-                        fontSize: '18px',
-                      }}
-                    >
+                    <div className="menu-item-icon" style={{ width: 36, height: 36, fontSize: 18 }}>
                       {item.icon || '🍽️'}
                     </div>
                     <div>
-                      <div style={{ fontWeight: 600 }}>{item.name || item.n}</div>
-                      <div style={{ fontSize: '13px', color: '#94a3b8' }}>{item.category}</div>
+                      <div style={{ fontWeight: 600, fontSize: 13.5, color: 'var(--text-primary)' }}>
+                        {item.name || item.n}
+                      </div>
+                      <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>{item.category}</div>
                     </div>
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                     <div style={{ fontWeight: 700, color: 'var(--primary)' }}>₹{item.price || item.p}</div>
                     <button
                       className="remove-cart-btn"
@@ -161,34 +132,28 @@ export default function CanteenPage() {
                 </div>
               ))
             ) : (
-              <div style={{ textAlign: 'center', padding: '40px 20px' }}>
-                <div style={{ fontSize: '50px', marginBottom: '20px' }}>🛒</div>
-                <div style={{ fontWeight: 600, color: '#64748b' }}>Your cart is empty</div>
-                <div style={{ color: '#94a3b8', marginTop: '10px' }}>
-                  Add items from the menu
-                </div>
+              <div className="empty-state" style={{ padding: '32px 12px' }}>
+                <div style={{ fontSize: '36px' }}>🛒</div>
+                <div className="empty-state-title">Your cart is empty</div>
+                <div className="empty-state-desc">Add food or drinks from the menu to place an order.</div>
               </div>
             )}
           </div>
 
-          <hr style={{ margin: '20px 0', border: 0, borderTop: '1px solid #e2e8f0' }} />
+          <hr style={{ margin: '18px 0', border: 0, borderTop: '1px solid var(--border)' }} />
 
           <div className="cart-total-row">
-            <span>Total:</span>
-            <span>₹<span>{cartTotal}</span></span>
+            <span>Total</span>
+            <span style={{ color: 'var(--primary)' }}>₹{cartTotal}</span>
           </div>
 
           <button
-            className="btn btn-success"
+            className="btn btn-primary"
             onClick={handleCheckout}
             disabled={cart.length === 0 || processing}
-            style={{ width: '100%', marginTop: '25px', padding: '16px' }}
+            style={{ width: '100%', marginTop: '18px', padding: '12px' }}
           >
-            {processing ? (
-              <span><span>⏳</span> Processing...</span>
-            ) : (
-              <span><span>✅</span> Place Order</span>
-            )}
+            {processing ? 'Placing Order...' : 'Place Pickup Order'}
           </button>
         </div>
       </div>

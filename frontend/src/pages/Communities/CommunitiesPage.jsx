@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import CommunitySidebar from '../../components/CommunityCard/CommunitySidebar';
 import CommunityChat from '../../components/CommunityCard/CommunityChat';
+import { GlobeIcon, PlusIcon } from '../../components/Icons/Icons';
 import '../../styles/communities.css';
 
 export default function CommunitiesPage() {
@@ -22,31 +23,38 @@ export default function CommunitiesPage() {
   };
 
   return (
-    <div className="view-section">
+    <div className="view-section" style={{ maxWidth: 1220, margin: '0 auto' }}>
       <div
         style={{
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
-          marginBottom: '25px',
+          marginBottom: '20px',
           flexWrap: 'wrap',
-          gap: '15px',
+          gap: '14px',
         }}
       >
-        <h1 className="section-header" style={{ marginBottom: 0 }}>
-          Communities
-        </h1>
-        <div style={{ display: 'flex', gap: '15px' }}>
+        <div>
+          <h1 className="section-header" style={{ marginBottom: 4 }}>
+            Communities
+          </h1>
+          <div style={{ fontSize: 13.5, color: 'var(--text-secondary)' }}>
+            Join student clubs, study hubs, and interest channels across campus.
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
           <input
             type="text"
-            placeholder="Name your group..."
+            placeholder="New community name..."
             value={newGroupName}
             onChange={(e) => setNewGroupName(e.target.value)}
             onKeyDown={handleKeyDown}
             style={{ margin: 0, width: '220px' }}
           />
-          <button className="btn btn-orange" onClick={handleCreate}>
-            <span>✨</span> Create
+          <button className="btn btn-primary" onClick={handleCreate}>
+            <PlusIcon size={16} />
+            <span>Create</span>
           </button>
         </div>
       </div>
@@ -58,20 +66,13 @@ export default function CommunitiesPage() {
           <CommunityChat groupName={currentGroup} />
         ) : (
           <div className="no-group-placeholder">
-            <div style={{ textAlign: 'center' }}>
-              <div style={{ fontSize: '60px', marginBottom: '20px' }}>👥</div>
-              <div
-                style={{
-                  fontSize: '24px',
-                  fontWeight: 700,
-                  color: '#64748b',
-                  marginBottom: '10px',
-                }}
-              >
-                Select a Community
+            <div className="empty-state">
+              <div className="empty-state-icon">
+                <GlobeIcon size={26} />
               </div>
-              <div style={{ color: '#94a3b8' }}>
-                Choose a group from the sidebar to start chatting!
+              <div className="empty-state-title">Select a Community</div>
+              <div className="empty-state-desc">
+                Choose a group from the left panel or create a new club to start chatting with members.
               </div>
             </div>
           </div>

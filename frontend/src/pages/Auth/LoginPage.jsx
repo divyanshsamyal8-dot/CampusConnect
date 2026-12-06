@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
+import { SunIcon, MoonIcon } from '../../components/Icons/Icons';
 import '../../styles/auth.css';
 
 export default function LoginPage() {
-  const { session, login } = useApp();
+  const { session, login, theme, toggleTheme } = useApp();
   const navigate = useNavigate();
 
   const [email, setEmail] = useState('');
@@ -52,16 +53,25 @@ export default function LoginPage() {
 
   return (
     <div className="auth-page-container">
+      <button
+        type="button"
+        className="header-icon-btn auth-theme-toggle"
+        onClick={toggleTheme}
+        aria-label="Toggle theme"
+      >
+        {theme === 'dark' ? <SunIcon size={18} /> : <MoonIcon size={18} />}
+      </button>
+
       <div className="auth-card">
         <div className="auth-header">
           <div className="auth-logo">
-            <span className="logo-text">
-              c<span className="logo-accent-blue">a</span>mp<span className="logo-accent-purple">u</span>s{' '}
-              c<span className="logo-accent-teal">o</span>nn<span className="logo-accent-amber">e</span>ct
+            <span className="logo-mark">CC</span>
+            <span>
+              Campus<span className="logo-text-accent">Connect</span>
             </span>
           </div>
           <h1 className="auth-title">Welcome Back</h1>
-          <p className="auth-subtitle">Sign in to your MIET student account</p>
+          <p className="auth-subtitle">Sign in to your MIET student community account</p>
         </div>
 
         {error && <div className="auth-alert auth-alert-error">{error}</div>}
@@ -104,17 +114,13 @@ export default function LoginPage() {
             </div>
           </div>
 
-          <button
-            type="submit"
-            className="auth-submit-btn"
-            disabled={loading}
-          >
+          <button type="submit" className="auth-submit-btn" disabled={loading}>
             {loading ? 'Signing in...' : 'Sign In'}
           </button>
         </form>
 
         <div className="auth-footer">
-          Don't have an account?{' '}
+          Don&apos;t have an account?{' '}
           <Link to="/signup" className="auth-link">
             Create an account
           </Link>

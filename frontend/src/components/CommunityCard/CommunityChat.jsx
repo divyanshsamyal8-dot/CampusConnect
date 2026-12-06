@@ -1,9 +1,12 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import CommunityMembers from './CommunityMembers';
+import Avatar from '../Common/Avatar';
+import { SendIcon, UsersIcon, TrashIcon, LogOutIcon } from '../Icons/Icons';
 
 export default function CommunityChat({ groupName }) {
   const {
+    currentUser,
     myCommunities,
     groupChats,
     leaveGroup,
@@ -18,13 +21,9 @@ export default function CommunityChat({ groupName }) {
   const isOwner = myCommunities.includes(groupName);
   const messages = groupChats[groupName] || [];
 
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  };
-
   useEffect(() => {
-    scrollToBottom();
-  }, [messages]);
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages.length, groupName]);
 
   const handleSend = () => {
     if (!messageInput.trim()) return;
@@ -40,80 +39,117 @@ export default function CommunityChat({ groupName }) {
   };
 
   return (
-    <div className="chat-area card" style={{ padding: 0, overflow: 'hidden' }}>
+    <div className="chat-area">
       <div
         style={{
-          padding: '20px',
-          background: 'linear-gradient(135deg, #f5f3ff, #ede9fe)',
-          borderBottom: '1px solid #e2e8f0',
+          padding: '16px 20px',
+          background: 'var(--card)',
+          borderBottom: '1px solid var(--border)',
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: 10,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           <div
             style={{
-              width: '40px',
-              height: '40px',
-              background: 'var(--gradient-2)',
-              borderRadius: '50%',
+              width: '38px',
+              height: '38px',
+              background: 'var(--primary-soft)',
+              color: 'var(--primary)',
+              borderRadius: '10px',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              color: 'white',
-              fontSize: '20px',
+              fontWeight: 800,
+              fontSize: '18px',
             }}
           >
-            👥
+            #
           </div>
-          <span
-            style={{
-              fontWeight: 'bold',
-              color: 'var(--purple)',
-              fontSize: '20px',
-            }}
-          >
-            # {groupName}
-          </span>
+          <div>
+            <div style={{ fontWeight: 700, color: 'var(--text-primary)', fontSize: '17px' }}>
+              {groupName}
+            </div>
+            <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
+              Campus community channel
+            </div>
+          </div>
         </div>
 
-        <div style={{ display: 'flex', gap: '10px' }}>
+        <div style={{ display: 'flex', gap: '8px' }}>
+          <button
+            className="btn btn-secondary btn-sm"
+            onClick={() => setShowMembers((prev) => !prev)}
+          >
+            <UsersIcon size={14} />
+            <span>{showMembers ? 'Hide Members' : 'Members'}</span>
+          </button>
+
           {isOwner && (
             <button
-              className="btn btn-danger"
-              style={{ padding: '10px 20px' }}
+              className="btn btn-danger btn-sm"
               onClick={() => deleteGroup(groupName)}
             >
-              <span>🗑️</span> Delete
+              <TrashIcon size={14} />
+              <span>Delete</span>
             </button>
           )}
 
           <button
-            className="btn btn-secondary"
-            style={{ padding: '10px 20px' }}
+            className="btn btn-secondary btn-sm"
             onClick={() => leaveGroup(groupName)}
           >
-            <span>🚪</span> Leave
+            <LogOutIcon size={14} />
+            <span>Leave</span>
           </button>
         </div>
       </div>
 
       <div className="chat-messages">
-        {messages.map((m, idx) => (
-          <div
-            key={idx}
-            className={`bubble ${m.sender === 'System' || m.sender === 'Community Member' ? 'received' : 'comm-sent'}`}
-          >
-            {m.sender && m.sender !== 'System' && (
-              <div style={{ fontSize: '11px', fontWeight: 'bold', marginBottom: '3px', opacity: 0.8 }}>
-                {m.sender}
+        {messages.map((m, idx) => {
+          const isMe = m.senderId
+            ? m.senderId === currentUser.id
+            : m.sender === currentUser.name;
+          const isSystem = m.sender === 'System';
+
+          if (isSystem) {
+            return (
+              <div key={m.id || idx} className="dm-date-divider">
+                <span className="dm-date-pill">{m.msg}</span>
               </div>
-            )}
-            <div>{m.msg}</div>
-            <div className="message-time">{m.time}</div>
-          </div>
-        ))}
+            );
+          }
+
+          return (
+            <div
+              key={m.id || idx}
+              style={{
+                display: 'flex',
+                alignItems: 'flex-end',
+                gap: 8,
+                alignSelf: isMe ? 'flex-end' : 'flex-start',
+                flexDirection: isMe ? 'row-reverse' : 'row',
+                maxWidth: '75%',
+              }}
+            >
+              {!isMe && (
+                <Avatar src={m.senderAvatarUrl} name={m.sender} size={28} />
+              )}
+              <div className={`bubble ${isMe ? 'comm-sent' : 'received'}`} style={{ maxWidth: '100%' }}>
+                {!isMe && m.sender && (
+                  <div style={{ fontSize: '11.5px', fontWeight: 700, marginBottom: '3px', color: 'var(--primary)' }}>
+                    {m.sender}
+                  </div>
+                )}
+                <div>{m.msg}</div>
+                <div className="message-time">{m.time}</div>
+              </div>
+            </div>
+          );
+        })}
         <div ref={messagesEndRef} />
       </div>
 
@@ -121,10 +157,12 @@ export default function CommunityChat({ groupName }) {
 
       <div
         style={{
-          padding: '20px',
-          borderTop: '1px solid #e2e8f0',
+          padding: '14px 18px',
+          borderTop: '1px solid var(--border)',
+          background: 'var(--card)',
           display: 'flex',
-          gap: '15px',
+          gap: '10px',
+          alignItems: 'center',
         }}
       >
         <input
@@ -132,21 +170,12 @@ export default function CommunityChat({ groupName }) {
           value={messageInput}
           onChange={(e) => setMessageInput(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="Message group..."
-          style={{ margin: 0 }}
+          placeholder={`Message #${groupName}...`}
+          style={{ margin: 0, flex: 1 }}
         />
-        <button
-          className="btn"
-          onClick={handleSend}
-          style={{ background: 'var(--gradient-2)' }}
-        >
-          <span>📨</span> Send
-        </button>
-        <button
-          className="btn btn-secondary"
-          onClick={() => setShowMembers((prev) => !prev)}
-        >
-          <span>👥</span> {showMembers ? 'Hide Members' : 'Members'}
+        <button className="btn btn-primary" onClick={handleSend}>
+          <SendIcon size={15} />
+          <span>Send</span>
         </button>
       </div>
     </div>

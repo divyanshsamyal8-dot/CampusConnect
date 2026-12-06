@@ -1,5 +1,5 @@
 import React from 'react';
-import { Navigate } from 'react-router-dom';
+import { Navigate, Link } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 
 export default function ProtectedRoute({ children, adminOnly = false }) {
@@ -15,13 +15,14 @@ export default function ProtectedRoute({ children, adminOnly = false }) {
           justifyContent: 'center',
           height: '100vh',
           width: '100vw',
-          backgroundColor: '#F9F9FB',
-          color: '#71717A',
-          fontFamily: 'Inter, sans-serif',
+          backgroundColor: 'var(--bg)',
+          color: 'var(--text-secondary)',
         }}
       >
-        <div style={{ fontSize: '32px', marginBottom: '16px' }}>⏳</div>
-        <div style={{ fontWeight: 600, fontSize: '15px' }}>Loading CampusConnect...</div>
+        <div className="logo-mark" style={{ width: 44, height: 44, fontSize: 18, marginBottom: 14 }}>
+          CC
+        </div>
+        <div style={{ fontWeight: 600, fontSize: '14.5px' }}>Loading Campus Connect...</div>
       </div>
     );
   }
@@ -32,23 +33,19 @@ export default function ProtectedRoute({ children, adminOnly = false }) {
 
   if (adminOnly && currentUser?.role !== 'admin') {
     return (
-      <div className="view-section" style={{ maxWidth: '600px', margin: '60px auto' }}>
-        <div className="card" style={{ textAlign: 'center', padding: '40px 24px', borderTop: '4px solid #EF4444' }}>
-          <div style={{ fontSize: '48px', marginBottom: '16px' }}>🔒</div>
-          <h2 style={{ fontSize: '24px', fontWeight: 700, color: '#18181B', marginBottom: '8px' }}>
+      <div className="view-section" style={{ maxWidth: '580px', margin: '48px auto' }}>
+        <div className="card" style={{ textAlign: 'center', padding: '40px 24px', borderTop: '4px solid var(--danger)' }}>
+          <div style={{ fontSize: '42px', marginBottom: '12px' }}>🔒</div>
+          <h2 style={{ fontSize: '22px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '8px' }}>
             Access Restricted
           </h2>
-          <p style={{ color: '#71717A', fontSize: '15px', lineHeight: 1.6, marginBottom: '24px' }}>
-            The Central Admin Control Panel requires authorized administrative credentials.
-            Your account (<strong>{currentUser?.email || 'Student'}</strong>) is registered as a student.
+          <p style={{ color: 'var(--text-secondary)', fontSize: '14.5px', lineHeight: 1.6, marginBottom: '22px' }}>
+            The Admin Control Panel requires authorized administrative credentials.
+            Your account (<strong>{currentUser?.email || 'Student'}</strong>) is signed in as a student.
           </p>
-          <a
-            href="/"
-            className="btn btn-primary"
-            style={{ display: 'inline-block', textDecoration: 'none', padding: '10px 24px' }}
-          >
-            ← Return to Campus Feed
-          </a>
+          <Link to="/" className="btn btn-primary">
+            ← Return to Home
+          </Link>
         </div>
       </div>
     );

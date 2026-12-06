@@ -1,15 +1,11 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '../lib/supabase';
 import {
-  initialPosts,
-  initialComments,
-  initialFriends,
-  initialFriendRequests,
-  initialDiscoveryPool,
   initialJoinedGroups,
   initialMyGroups,
   initialGroupChats,
   initialCommunityMembers,
+  initialDiscoveryPool,
   canteenMenu,
   sampleEvents,
   sampleAnnouncements,
@@ -26,21 +22,98 @@ const API_URL = import.meta.env.DEV ? '/api' : (import.meta.env.VITE_API_URL || 
 
 const AppContext = createContext();
 
+function getInitialTheme() {
+  if (typeof document !== 'undefined') {
+    const attr = document.documentElement.getAttribute('data-theme');
+    if (attr === 'dark' || attr === 'light') return attr;
+  }
+  try {
+    const saved = localStorage.getItem('campusConnectTheme');
+    if (saved === 'dark' || saved === 'light') return saved;
+  } catch (_) {}
+  return 'light';
+}
+
 export function AppProvider({ children }) {
+  // ----------------------------------------------------
+  // 0. THEME & TOAST NOTIFICATIONS
+  // ----------------------------------------------------
+  const [theme, setTheme] = useState(getInitialTheme);
+  const [toasts, setToasts] = useState([]);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    document.documentElement.style.colorScheme = theme;
+    try {
+      localStorage.setItem('campusConnectTheme', theme);
+    } catch (_) {}
+  }, [theme]);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  }, []);
+
+  const dismissToast = useCallback((id) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const showToast = useCallback((message, type = 'info', duration = 3500) => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setToasts((prev) => [...prev.slice(-3), { id, message, type }]);
+    if (duration > 0) {
+      setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, duration);
+    }
+  }, []);
+
   // ----------------------------------------------------
   // 1. SUPABASE AUTH & USER SESSION
   // ----------------------------------------------------
   const [session, setSession] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
-  const [currentUser, setCurrentUser] = useState(() =>
-    loadFromStorage('campusConnectUser', {
+  const lastUserIdRef = useRef(null);
+
+  const emptyUser = useCallback(
+    () => ({
       id: null,
       name: 'Student',
       rollNumber: '',
       email: '',
-      avatarColor: getRandomGradient(),
-    })
+      avatarUrl: null,
+      avatarColor: '#EA580C',
+      bio: '',
+      department: '',
+      yearOfStudy: '',
+      role: 'student',
+    }),
+    []
   );
+
+  const [currentUser, setCurrentUser] = useState(() =>
+    loadFromStorage('campusConnectUser', emptyUser())
+  );
+
+  // User-scoped states (NEVER leaked across account switches)
+  const [friends, setFriends] = useState([]);
+  const [friendRequests, setFriendRequests] = useState([]);
+  const [outgoingRequests, setOutgoingRequests] = useState([]);
+  const [conversations, setConversations] = useState([]);
+  const [activeConversationId, setActiveConversationId] = useState(null);
+  const [messagesByConv, setMessagesByConv] = useState({});
+  const [dmLoading, setDmLoading] = useState(false);
+
+  const clearUserScopedState = useCallback(() => {
+    setFriends([]);
+    setFriendRequests([]);
+    setOutgoingRequests([]);
+    setConversations([]);
+    setActiveConversationId(null);
+    setMessagesByConv({});
+    localStorage.removeItem('campusConnectFriends');
+    localStorage.removeItem('campusConnectFriendRequests');
+  }, []);
 
   const fetchProfile = useCallback(async (user, accessToken) => {
     if (!user) return;
@@ -58,7 +131,11 @@ export function AppProvider({ children }) {
           name: p.name || 'Student',
           rollNumber: p.rollNumber || '',
           email: p.email || user.email || '',
-          avatarColor: p.avatarUrl || getRandomGradient(),
+          avatarUrl: p.avatarUrl || null,
+          avatarColor: '#EA580C',
+          bio: p.bio || '',
+          department: p.department || '',
+          yearOfStudy: p.yearOfStudy || '',
           role: p.role || (user.email === 'campusconnect@mietjammu.in' ? 'admin' : 'student'),
         };
         setCurrentUser(updated);
@@ -72,7 +149,11 @@ export function AppProvider({ children }) {
         name: meta.full_name || meta.name || 'Student',
         rollNumber: meta.roll_number || '',
         email: user.email || '',
-        avatarColor: getRandomGradient(),
+        avatarUrl: meta.avatar_url || null,
+        avatarColor: '#EA580C',
+        bio: '',
+        department: '',
+        yearOfStudy: '',
         role: meta.role || (user.email === 'campusconnect@mietjammu.in' ? 'admin' : 'student'),
       };
       setCurrentUser(fallback);
@@ -83,34 +164,38 @@ export function AppProvider({ children }) {
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session: currentSession } }) => {
       setSession(currentSession);
+      const newUid = currentSession?.user?.id || null;
+      if (lastUserIdRef.current && lastUserIdRef.current !== newUid) {
+        clearUserScopedState();
+      }
+      lastUserIdRef.current = newUid;
       if (currentSession?.user) {
         fetchProfile(currentSession.user, currentSession.access_token);
       }
       setAuthLoading(false);
     });
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      (_event, currentSession) => {
-        setSession(currentSession);
-        if (currentSession?.user) {
-          fetchProfile(currentSession.user, currentSession.access_token);
-        } else {
-          setCurrentUser({
-            id: null,
-            name: 'Student',
-            rollNumber: '',
-            email: '',
-            avatarColor: getRandomGradient(),
-          });
-        }
-        setAuthLoading(false);
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, currentSession) => {
+      const newUid = currentSession?.user?.id || null;
+      if (lastUserIdRef.current !== newUid) {
+        clearUserScopedState();
       }
-    );
+      lastUserIdRef.current = newUid;
+      setSession(currentSession);
+      if (currentSession?.user) {
+        fetchProfile(currentSession.user, currentSession.access_token);
+      } else {
+        setCurrentUser(emptyUser());
+      }
+      setAuthLoading(false);
+    });
 
     return () => {
       subscription?.unsubscribe();
     };
-  }, [fetchProfile]);
+  }, [fetchProfile, clearUserScopedState, emptyUser]);
 
   const login = async (email, password) => {
     const { data, error } = await supabase.auth.signInWithPassword({
@@ -118,15 +203,22 @@ export function AppProvider({ children }) {
       password,
     });
     if (!error && data?.session) {
+      clearUserScopedState();
       setSession(data.session);
       const user = data.session.user;
+      lastUserIdRef.current = user.id;
       const meta = user.user_metadata || {};
       const updated = {
         id: user.id,
         name: meta.full_name || meta.name || 'Student',
         rollNumber: meta.roll_number || '',
         email: user.email || '',
-        avatarColor: getRandomGradient(),
+        avatarUrl: meta.avatar_url || null,
+        avatarColor: '#EA580C',
+        bio: '',
+        department: '',
+        yearOfStudy: '',
+        role: user.email === 'campusconnect@mietjammu.in' ? 'admin' : 'student',
       };
       setCurrentUser(updated);
       saveToStorage('campusConnectUser', updated);
@@ -147,11 +239,8 @@ export function AppProvider({ children }) {
       },
     });
 
-    if (error) {
-      return { data: null, error };
-    }
+    if (error) return { data: null, error };
 
-    // Detect duplicate email (Supabase returns empty identities array for existing users)
     if (data?.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
       return {
         data: null,
@@ -159,37 +248,32 @@ export function AppProvider({ children }) {
       };
     }
 
-    // Attempt immediate login if session was not returned directly by signup
-    if (!data?.session) {
+    let activeSession = data?.session || null;
+    if (!activeSession) {
       const loginRes = await supabase.auth.signInWithPassword({ email, password });
-      if (!loginRes.error && loginRes.data?.session) {
-        setSession(loginRes.data.session);
-        const updated = {
-          id: loginRes.data.user.id,
-          name: fullName,
-          rollNumber: rollNumber,
-          email: email,
-          avatarColor: getRandomGradient(),
-        };
-        setCurrentUser(updated);
-        saveToStorage('campusConnectUser', updated);
-        fetchProfile(loginRes.data.user, loginRes.data.session.access_token);
-        return { data: loginRes.data, error: null };
-      } else if (loginRes.error) {
-        return { data: null, error: loginRes.error };
-      }
-    } else {
-      setSession(data.session);
+      if (loginRes.error) return { data: null, error: loginRes.error };
+      activeSession = loginRes.data?.session || null;
+    }
+
+    if (activeSession) {
+      clearUserScopedState();
+      setSession(activeSession);
+      lastUserIdRef.current = activeSession.user.id;
       const updated = {
-        id: data.user.id,
+        id: activeSession.user.id,
         name: fullName,
-        rollNumber: rollNumber,
-        email: email,
-        avatarColor: getRandomGradient(),
+        rollNumber,
+        email,
+        avatarUrl: null,
+        avatarColor: '#EA580C',
+        bio: '',
+        department: '',
+        yearOfStudy: '',
+        role: email === 'campusconnect@mietjammu.in' ? 'admin' : 'student',
       };
       setCurrentUser(updated);
       saveToStorage('campusConnectUser', updated);
-      fetchProfile(data.user, data.session.access_token);
+      fetchProfile(activeSession.user, activeSession.access_token);
     }
 
     return { data, error: null };
@@ -197,50 +281,103 @@ export function AppProvider({ children }) {
 
   const logout = async () => {
     await supabase.auth.signOut();
+    clearUserScopedState();
+    lastUserIdRef.current = null;
     setSession(null);
-    setCurrentUser({
-      id: null,
-      name: 'Student',
-      rollNumber: '',
-      email: '',
-      avatarColor: getRandomGradient(),
-    });
+    setCurrentUser(emptyUser());
     localStorage.removeItem('campusConnectUser');
   };
 
-  const updateUserProfile = async (name, rollNumber) => {
+  /**
+   * Supports either updateUserProfile({ name, rollNumber, avatarUrl, bio, department, yearOfStudy })
+   * or legacy updateUserProfile(name, rollNumber)
+   */
+  const updateUserProfile = async (arg1, arg2) => {
+    const payload =
+      typeof arg1 === 'object' && arg1 !== null
+        ? arg1
+        : { name: arg1, rollNumber: arg2 };
+
     const token = session?.access_token;
-    if (token) {
-      try {
-        await fetch(`${API_URL}/auth/me`, {
-          method: 'PUT',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({ name, rollNumber }),
-        });
-      } catch (err) {
-        console.error('Failed to sync profile update with server:', err);
-      }
+    if (!token) {
+      return { success: false, message: 'Not authenticated' };
     }
-    setCurrentUser((prev) => {
-      const updated = {
-        ...prev,
-        name: name || prev.name || 'Student',
-        rollNumber: rollNumber !== undefined ? rollNumber.toUpperCase() : prev.rollNumber,
-      };
-      saveToStorage('campusConnectUser', updated);
-      return updated;
-    });
+
+    try {
+      const res = await fetch(`${API_URL}/auth/me`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(payload),
+      });
+      const result = await res.json();
+      if (!res.ok || !result.success) {
+        throw new Error(result.message || 'Failed to update profile');
+      }
+
+      const p = result.data;
+      setCurrentUser((prev) => {
+        const updated = {
+          ...prev,
+          name: p.name ?? prev.name,
+          rollNumber: p.rollNumber ?? prev.rollNumber,
+          avatarUrl: p.avatarUrl !== undefined ? p.avatarUrl : prev.avatarUrl,
+          bio: p.bio ?? prev.bio,
+          department: p.department ?? prev.department,
+          yearOfStudy: p.yearOfStudy ?? prev.yearOfStudy,
+        };
+        saveToStorage('campusConnectUser', updated);
+        return updated;
+      });
+
+      // Propagate new avatar/name across user's visible posts in memory immediately
+      setPosts((prev) =>
+        prev.map((post) =>
+          post.isOwnPost && !post.isAnon
+            ? {
+                ...post,
+                author: p.name ?? post.author,
+                authorRoll: p.rollNumber ?? post.authorRoll,
+                avatarUrl: p.avatarUrl !== undefined ? p.avatarUrl : post.avatarUrl,
+                authorInitial: (p.name || post.author || 'S').charAt(0).toUpperCase(),
+              }
+            : post
+        )
+      );
+
+      return { success: true, data: p };
+    } catch (err) {
+      console.error('Failed to update profile:', err);
+      return { success: false, message: err.message };
+    }
   };
 
+  const searchStudents = useCallback(
+    async (query = '') => {
+      const token = session?.access_token;
+      if (!token) return [];
+      try {
+        const res = await fetch(`${API_URL}/auth/users?q=${encodeURIComponent(query)}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const data = await res.json();
+        return data.success && Array.isArray(data.data) ? data.data : [];
+      } catch (err) {
+        console.warn('Error searching students:', err.message);
+        return [];
+      }
+    },
+    [session]
+  );
+
   // ----------------------------------------------------
-  // 2. GLOBAL FEED & POSTS (DATABASE-BACKED)
+  // 2. GLOBAL FEED, POSTS, IMAGES & SAVED POSTS
   // ----------------------------------------------------
-  const [posts, setPosts] = useState(() => loadFromStorage('campusConnectPosts', initialPosts));
-  const [postsLoading, setPostsLoading] = useState(false);
-  const [comments, setComments] = useState(() => loadFromStorage('campusConnectComments', initialComments));
+  const [posts, setPosts] = useState([]);
+  const [postsLoading, setPostsLoading] = useState(true);
+  const [comments, setComments] = useState({});
   const [searchQuery, setSearchQuery] = useState('');
 
   const fetchPosts = useCallback(async () => {
@@ -255,7 +392,6 @@ export function AppProvider({ children }) {
       const result = await response.json();
       if (result.success && Array.isArray(result.data)) {
         setPosts(result.data);
-        saveToStorage('campusConnectPosts', result.data);
       }
     } catch (error) {
       console.error('Error fetching posts:', error);
@@ -268,15 +404,18 @@ export function AppProvider({ children }) {
     fetchPosts();
   }, [fetchPosts]);
 
-  const addPost = async ({ text, tag, isAnon }) => {
-    if (!text || !text.trim()) {
-      alert('Please enter some text for your post!');
+  const addPost = async ({ text, tag, isAnon, images = [] }) => {
+    const cleanText = (text || '').trim();
+    const cleanImages = Array.isArray(images) ? images : [];
+
+    if (!cleanText && cleanImages.length === 0) {
+      showToast('Please write something or attach an image to post.', 'error');
       return false;
     }
 
     const token = session?.access_token;
     if (!token) {
-      alert('Please sign in to publish a post.');
+      showToast('Please sign in to publish a post.', 'error');
       return false;
     }
 
@@ -288,9 +427,10 @@ export function AppProvider({ children }) {
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
-          text: text.trim(),
+          text: cleanText,
           tag: tag || '',
           isAnon: Boolean(isAnon),
+          images: cleanImages,
         }),
       });
 
@@ -302,10 +442,11 @@ export function AppProvider({ children }) {
       const newPost = result.data;
       setPosts((prev) => [newPost, ...prev]);
       setComments((prev) => ({ ...prev, [newPost.id]: [] }));
+      showToast('Post published to campus feed!', 'success');
       return newPost.id;
     } catch (error) {
       console.error('Error creating post:', error);
-      alert(error.message || 'Could not publish your post. Please try again.');
+      showToast(error.message || 'Could not publish your post.', 'error');
       return false;
     }
   };
@@ -313,20 +454,15 @@ export function AppProvider({ children }) {
   const likePost = async (postId) => {
     const token = session?.access_token;
     if (!token) {
-      alert('Please sign in to like posts.');
+      showToast('Please sign in to like posts.', 'error');
       return;
     }
 
-    // Optimistic UI update
     setPosts((prev) =>
       prev.map((p) => {
         if (p.id === postId) {
           const liked = !p.liked;
-          return {
-            ...p,
-            liked,
-            likes: p.likes + (liked ? 1 : -1),
-          };
+          return { ...p, liked, likes: Math.max(0, (p.likes || 0) + (liked ? 1 : -1)) };
         }
         return p;
       })
@@ -335,14 +471,14 @@ export function AppProvider({ children }) {
     try {
       const res = await fetch(`${API_URL}/posts/${postId}/like`, {
         method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
+        headers: { Authorization: `Bearer ${token}` },
       });
       const data = await res.json();
       if (data.success && data.data) {
         setPosts((prev) =>
-          prev.map((p) => (p.id === postId ? { ...p, liked: data.data.liked, likes: data.data.likes } : p))
+          prev.map((p) =>
+            p.id === postId ? { ...p, liked: data.data.liked, likes: data.data.likes } : p
+          )
         );
       }
     } catch (err) {
@@ -350,53 +486,91 @@ export function AppProvider({ children }) {
     }
   };
 
+  const toggleSavePost = async (postId) => {
+    const token = session?.access_token;
+    if (!token) {
+      showToast('Please sign in to save posts.', 'error');
+      return;
+    }
+
+    // Optimistic toggle
+    let nextSaved = false;
+    setPosts((prev) =>
+      prev.map((p) => {
+        if (p.id === postId) {
+          nextSaved = !p.saved;
+          return { ...p, saved: nextSaved };
+        }
+        return p;
+      })
+    );
+
+    try {
+      const res = await fetch(`${API_URL}/posts/${postId}/save`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (data.success && data.data) {
+        setPosts((prev) =>
+          prev.map((p) => (p.id === postId ? { ...p, saved: data.data.saved } : p))
+        );
+        showToast(data.data.saved ? 'Saved to your bookmarks.' : 'Removed from saved posts.', 'info');
+      }
+    } catch (err) {
+      console.error('Error toggling save post:', err);
+    }
+  };
+
   const deletePost = async (postId) => {
     const token = session?.access_token;
     if (!token) return;
-
     if (!window.confirm('Are you sure you want to delete this post?')) return;
 
     try {
       const res = await fetch(`${API_URL}/posts/${postId}`, {
         method: 'DELETE',
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
+        headers: { Authorization: `Bearer ${token}` },
       });
       const data = await res.json();
       if (data.success) {
         setPosts((prev) => prev.filter((p) => p.id !== postId));
+        showToast('Post deleted.', 'info');
       } else {
-        alert(data.message || 'Could not delete post');
+        showToast(data.message || 'Could not delete post', 'error');
       }
     } catch (err) {
       console.error('Error deleting post:', err);
+      showToast('Failed to delete post.', 'error');
     }
   };
 
-  const fetchComments = async (postId) => {
-    try {
-      const token = session?.access_token;
-      const headers = token ? { Authorization: `Bearer ${token}` } : {};
-      const res = await fetch(`${API_URL}/posts/${postId}/comments`, { headers });
-      const data = await res.json();
-      if (data.success && Array.isArray(data.data)) {
-        setComments((prev) => ({ ...prev, [postId]: data.data }));
+  const fetchComments = useCallback(
+    async (postId) => {
+      try {
+        const token = session?.access_token;
+        const headers = token ? { Authorization: `Bearer ${token}` } : {};
+        const res = await fetch(`${API_URL}/posts/${postId}/comments`, { headers });
+        const data = await res.json();
+        if (data.success && Array.isArray(data.data)) {
+          setComments((prev) => ({ ...prev, [postId]: data.data }));
+        }
+      } catch (err) {
+        console.error('Error loading comments:', err);
       }
-    } catch (err) {
-      console.error('Error loading comments:', err);
-    }
-  };
+    },
+    [session]
+  );
 
   const addComment = async (postId, parentCommentId, text) => {
     if (!text || !text.trim()) {
-      alert('Please enter some text for your comment!');
+      showToast('Please enter some text for your comment.', 'error');
       return false;
     }
 
     const token = session?.access_token;
     if (!token) {
-      alert('Please sign in to leave a comment.');
+      showToast('Please sign in to leave a comment.', 'error');
       return false;
     }
 
@@ -416,12 +590,11 @@ export function AppProvider({ children }) {
       const data = await res.json();
       if (data.success && data.data) {
         const newComment = data.data;
-
         setComments((prev) => {
           const postComments = prev[postId] ? [...prev[postId]] : [];
           if (parentCommentId) {
-            const insertReply = (list) => {
-              return list.map((c) => {
+            const insertReply = (list) =>
+              list.map((c) => {
                 if (c.id === parentCommentId) {
                   return {
                     ...c,
@@ -434,22 +607,19 @@ export function AppProvider({ children }) {
                 }
                 return c;
               });
-            };
             return { ...prev, [postId]: insertReply(postComments) };
-          } else {
-            return { ...prev, [postId]: [...postComments, newComment] };
           }
+          return { ...prev, [postId]: [...postComments, newComment] };
         });
 
         setPosts((prev) =>
           prev.map((p) => (p.id === postId ? { ...p, comments: (p.comments || 0) + 1 } : p))
         );
-
         return newComment.id;
       }
     } catch (err) {
       console.error('Error creating comment:', err);
-      alert('Could not submit comment. Please try again.');
+      showToast('Could not submit comment. Please try again.', 'error');
       return false;
     }
   };
@@ -461,29 +631,22 @@ export function AppProvider({ children }) {
     try {
       const res = await fetch(`${API_URL}/posts/comments/${commentId}/like`, {
         method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
+        headers: { Authorization: `Bearer ${token}` },
       });
       const data = await res.json();
       if (data.success && data.data) {
         setComments((prev) => {
           const postComments = prev[postId] ? [...prev[postId]] : [];
-          const updateLikes = (list) => {
-            return list.map((c) => {
+          const updateLikes = (list) =>
+            list.map((c) => {
               if (c.id === commentId) {
-                return {
-                  ...c,
-                  liked: data.data.liked,
-                  likes: data.data.likes,
-                };
+                return { ...c, liked: data.data.liked, likes: data.data.likes };
               }
               if (c.replies && c.replies.length > 0) {
                 return { ...c, replies: updateLikes(c.replies) };
               }
               return c;
             });
-          };
           return { ...prev, [postId]: updateLikes(postComments) };
         });
       }
@@ -495,56 +658,62 @@ export function AppProvider({ children }) {
   const toggleReplies = (postId, commentId) => {
     setComments((prev) => {
       const postComments = prev[postId] ? [...prev[postId]] : [];
-      const toggle = (list) => {
-        return list.map((c) => {
-          if (c.id === commentId) {
-            return { ...c, showReplies: !c.showReplies };
-          }
-          if (c.replies && c.replies.length > 0) {
-            return { ...c, replies: toggle(c.replies) };
-          }
+      const toggle = (list) =>
+        list.map((c) => {
+          if (c.id === commentId) return { ...c, showReplies: !c.showReplies };
+          if (c.replies && c.replies.length > 0) return { ...c, replies: toggle(c.replies) };
           return c;
         });
-      };
       return { ...prev, [postId]: toggle(postComments) };
     });
   };
 
   // ----------------------------------------------------
-  // 3. FRIENDS & REQUESTS STATE
+  // 3. FRIENDS & REQUESTS STATE (DATABASE-BACKED)
   // ----------------------------------------------------
-  const [friends, setFriends] = useState(() => loadFromStorage('campusConnectFriends', initialFriends));
-  const [friendRequests, setFriendRequests] = useState(() =>
-    loadFromStorage('campusConnectFriendRequests', initialFriendRequests)
-  );
+  const fetchFriends = useCallback(async () => {
+    const token = session?.access_token;
+    if (!token) return;
+    try {
+      const res = await fetch(`${API_URL}/friends`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (data.success && data.data) {
+        setFriends(data.data.friends || []);
+        setFriendRequests(data.data.pendingRequests || []);
+        setOutgoingRequests(data.data.outgoingRequests || []);
+      }
+    } catch (err) {
+      console.warn('Could not load friends:', err.message);
+    }
+  }, [session]);
 
   useEffect(() => {
-    saveToStorage('campusConnectFriends', friends);
-  }, [friends]);
+    if (session?.access_token) {
+      fetchFriends();
+    }
+  }, [session, fetchFriends]);
 
-  useEffect(() => {
-    saveToStorage('campusConnectFriendRequests', friendRequests);
-  }, [friendRequests]);
-
-  const getFriendshipStatus = (rollNumber) => {
-    if (!rollNumber) return 'none';
-    if (friends.some((f) => f.rollNumber === rollNumber)) return 'friends';
+  const getFriendshipStatus = (rollNumber, userId = null) => {
+    if (!rollNumber && !userId) return 'none';
     if (
-      friendRequests.some(
-        (req) =>
-          req.from === currentUser.rollNumber &&
-          req.to === rollNumber &&
-          req.status === 'pending'
+      friends.some(
+        (f) => (userId && f.id === userId) || (rollNumber && f.rollNumber === rollNumber)
+      )
+    ) {
+      return 'friends';
+    }
+    if (
+      outgoingRequests.some(
+        (req) => (userId && req.toId === userId) || (rollNumber && req.to === rollNumber)
       )
     ) {
       return 'pending';
     }
     if (
       friendRequests.some(
-        (req) =>
-          req.from === rollNumber &&
-          req.to === currentUser.rollNumber &&
-          req.status === 'pending'
+        (req) => (userId && req.fromId === userId) || (rollNumber && req.from === rollNumber)
       )
     ) {
       return 'request_received';
@@ -552,206 +721,459 @@ export function AppProvider({ children }) {
     return 'none';
   };
 
-  const sendFriendRequest = (targetRoll, targetName = '') => {
-    const roll = targetRoll.trim().toUpperCase();
-
-    if (!validateRollNumber(roll)) {
-      alert('Please enter a valid roll number (Format: NNNNANANNN)');
+  const sendFriendRequest = async (targetRoll, targetName = '', targetUserId = null) => {
+    const token = session?.access_token;
+    if (!token) {
+      showToast('Please sign in to send friend requests.', 'error');
       return false;
     }
 
-    if (roll === currentUser.rollNumber) {
-      alert("You can't send a friend request to yourself!");
+    const roll = (targetRoll || '').trim().toUpperCase();
+    if (!targetUserId && !validateRollNumber(roll)) {
+      showToast('Please enter a valid roll number (Format: NNNNANANNN).', 'error');
       return false;
     }
 
-    if (friends.some((f) => f.rollNumber === roll)) {
-      alert('This user is already your friend!');
+    try {
+      const res = await fetch(`${API_URL}/friends/request`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ to: roll || undefined, targetUserId: targetUserId || undefined }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        showToast(data.message || 'Could not send friend request.', 'error');
+        return false;
+      }
+
+      showToast(data.message || `Friend request sent to ${targetName || roll}!`, 'success');
+      await fetchFriends();
+      return true;
+    } catch (err) {
+      showToast('Failed to send friend request.', 'error');
       return false;
     }
-
-    if (
-      friendRequests.some(
-        (req) =>
-          req.from === currentUser.rollNumber &&
-          req.to === roll &&
-          req.status === 'pending'
-      )
-    ) {
-      alert('Friend request already sent!');
-      return false;
-    }
-
-    const newRequest = {
-      id: Date.now(),
-      from: currentUser.rollNumber || '2025A7R025',
-      fromName: currentUser.name || 'Student',
-      to: roll,
-      toName: targetName || roll,
-      status: 'pending',
-      timestamp: new Date().toISOString(),
-    };
-
-    setFriendRequests((prev) => [newRequest, ...prev]);
-    alert(`Friend request sent to ${targetName ? `${targetName} (${roll})` : roll}!`);
-    return true;
   };
 
-  const acceptFriendRequest = (requestId) => {
-    const request = friendRequests.find((req) => req.id === requestId);
-    if (!request) return;
-
-    const newFriend = {
-      id: Date.now(),
-      name: request.fromName,
-      rollNumber: request.from,
-      avatarColor: getRandomGradient(),
-      timestamp: new Date().toISOString(),
-      dmHistory: [
-        { text: `You are now connected with ${request.fromName}!`, time: 'Now', sender: 'system' },
-      ],
-    };
-
-    setFriends((prev) => [newFriend, ...prev]);
-    setFriendRequests((prev) =>
-      prev.map((req) => (req.id === requestId ? { ...req, status: 'accepted' } : req))
-    );
-    alert(`You are now friends with ${request.fromName} (${request.from})!`);
+  const acceptFriendRequest = async (requestId) => {
+    const token = session?.access_token;
+    if (!token) return;
+    try {
+      const res = await fetch(`${API_URL}/friends/accept`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ requestId }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast('Friend request accepted!', 'success');
+        await fetchFriends();
+      } else {
+        showToast(data.message || 'Could not accept request.', 'error');
+      }
+    } catch (err) {
+      showToast('Failed to accept request.', 'error');
+    }
   };
 
-  const declineFriendRequest = (requestId) => {
-    setFriendRequests((prev) => prev.filter((req) => req.id !== requestId));
+  const declineFriendRequest = async (requestId) => {
+    const token = session?.access_token;
+    if (!token) return;
+    try {
+      const res = await fetch(`${API_URL}/friends/decline`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ requestId }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast('Request removed.', 'info');
+        await fetchFriends();
+      }
+    } catch (err) {
+      showToast('Failed to decline request.', 'error');
+    }
   };
 
-  const removeFriend = (friendRoll) => {
-    if (window.confirm('Are you sure you want to remove this friend?')) {
-      setFriends((prev) => prev.filter((f) => f.rollNumber !== friendRoll));
-      setFriendRequests((prev) =>
-        prev.filter((req) => !(req.from === friendRoll || req.to === friendRoll))
+  const removeFriend = async (identifier) => {
+    const token = session?.access_token;
+    if (!token) return;
+    if (!window.confirm('Are you sure you want to remove this friend?')) return;
+
+    try {
+      const res = await fetch(`${API_URL}/friends/${encodeURIComponent(identifier)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast('Friend removed.', 'info');
+        await fetchFriends();
+      }
+    } catch (err) {
+      showToast('Failed to remove friend.', 'error');
+    }
+  };
+
+  // ----------------------------------------------------
+  // 4. DIRECT MESSAGING STATE (DATABASE-BACKED, PRIVATE)
+  // ----------------------------------------------------
+  const fetchConversations = useCallback(async () => {
+    const token = session?.access_token;
+    if (!token) return;
+    try {
+      const res = await fetch(`${API_URL}/messages/conversations`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (data.success && Array.isArray(data.data)) {
+        setConversations(data.data);
+      }
+    } catch (err) {
+      console.warn('Could not load conversations:', err.message);
+    }
+  }, [session]);
+
+  useEffect(() => {
+    if (!session?.access_token) return;
+    fetchConversations();
+    const interval = setInterval(fetchConversations, 15000);
+    return () => clearInterval(interval);
+  }, [session, fetchConversations]);
+
+  const markConversationRead = useCallback(
+    async (conversationId) => {
+      const token = session?.access_token;
+      if (!token || !conversationId) return;
+
+      setConversations((prev) =>
+        prev.map((c) => (c.id === conversationId ? { ...c, unreadCount: 0 } : c))
       );
-    }
-  };
+
+      try {
+        await fetch(`${API_URL}/messages/conversations/${conversationId}/read`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` },
+        });
+      } catch (_) {}
+    },
+    [session]
+  );
+
+  const fetchConversationMessages = useCallback(
+    async (conversationId, { silent = false } = {}) => {
+      const token = session?.access_token;
+      if (!token || !conversationId) return [];
+      try {
+        if (!silent) setDmLoading(true);
+        const res = await fetch(`${API_URL}/messages/conversations/${conversationId}/messages`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const data = await res.json();
+        if (data.success && Array.isArray(data.data)) {
+          setMessagesByConv((prev) => ({ ...prev, [conversationId]: data.data }));
+          return data.data;
+        }
+        return [];
+      } catch (err) {
+        console.warn('Error loading conversation messages:', err.message);
+        return [];
+      } finally {
+        if (!silent) setDmLoading(false);
+      }
+    },
+    [session]
+  );
+
+  const openOrStartConversation = useCallback(
+    async ({ recipientId, rollNumber }) => {
+      const token = session?.access_token;
+      if (!token) {
+        showToast('Please sign in to send messages.', 'error');
+        return null;
+      }
+
+      try {
+        const res = await fetch(`${API_URL}/messages/conversations`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ recipientId, rollNumber }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          throw new Error(data.message || 'Could not open conversation');
+        }
+
+        const conv = data.data;
+        setConversations((prev) => {
+          const exists = prev.some((c) => c.id === conv.id);
+          if (exists) return prev;
+          return [conv, ...prev];
+        });
+        setActiveConversationId(conv.id);
+        await fetchConversationMessages(conv.id);
+        await markConversationRead(conv.id);
+        return conv;
+      } catch (err) {
+        showToast(err.message || 'Could not open conversation.', 'error');
+        return null;
+      }
+    },
+    [session, showToast, fetchConversationMessages, markConversationRead]
+  );
+
+  const sendDMMessage = useCallback(
+    async (conversationId, { text = '', attachments = [] }) => {
+      const token = session?.access_token;
+      if (!token || !conversationId) return null;
+
+      try {
+        const res = await fetch(`${API_URL}/messages/conversations/${conversationId}/messages`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ content: text, attachments }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          throw new Error(data.message || 'Failed to send message');
+        }
+
+        const savedMsg = data.data;
+        setMessagesByConv((prev) => {
+          const existing = prev[conversationId] || [];
+          if (existing.some((m) => m.id === savedMsg.id)) return prev;
+          return { ...prev, [conversationId]: [...existing, savedMsg] };
+        });
+
+        const preview = savedMsg.content
+          ? savedMsg.content.slice(0, 120)
+          : savedMsg.attachments?.length === 1
+          ? '📷 Sent an image'
+          : `📷 Sent ${savedMsg.attachments?.length || 0} images`;
+
+        setConversations((prev) => {
+          const updated = prev.map((c) =>
+            c.id === conversationId
+              ? {
+                  ...c,
+                  lastMessageAt: savedMsg.createdAt,
+                  lastMessagePreview: preview,
+                  lastMessageSenderId: savedMsg.senderId,
+                  unreadCount: 0,
+                }
+              : c
+          );
+          return [...updated].sort(
+            (a, b) =>
+              new Date(b.lastMessageAt || b.createdAt).getTime() -
+              new Date(a.lastMessageAt || a.createdAt).getTime()
+          );
+        });
+
+        return savedMsg;
+      } catch (err) {
+        showToast(err.message || 'Message failed to send.', 'error');
+        return null;
+      }
+    },
+    [session, showToast]
+  );
+
+  // Legacy helper kept for FriendsPage / compatibility
+  const startDMWithFriend = useCallback(
+    async (friend) => {
+      if (!friend) return null;
+      return openOrStartConversation({
+        recipientId: friend.id,
+        rollNumber: friend.rollNumber,
+      });
+    },
+    [openOrStartConversation]
+  );
+
+  const totalUnreadDMs = conversations.reduce((sum, c) => sum + (c.unreadCount || 0), 0);
 
   // ----------------------------------------------------
-  // 4. COMMUNITIES STATE
+  // 5. COMMUNITIES STATE (DB-BACKED WITH GRACEFUL FALLBACK)
   // ----------------------------------------------------
-  const [discoveryPool] = useState(initialDiscoveryPool);
+  const [communitiesList, setCommunitiesList] = useState([]);
+  const [discoveryPool, setDiscoveryPool] = useState(initialDiscoveryPool);
   const [joinedCommunities, setJoinedCommunities] = useState(initialJoinedGroups);
   const [myCommunities, setMyCommunities] = useState(initialMyGroups);
   const [groupChats, setGroupChats] = useState(initialGroupChats);
   const [communityMembers, setCommunityMembers] = useState(initialCommunityMembers);
   const [currentGroup, setCurrentGroup] = useState('');
-  const [commNotificationCount, setCommNotificationCount] = useState(3);
+  const [commNotificationCount, setCommNotificationCount] = useState(0);
 
-  const createNewGroup = (name) => {
+  const fetchCommunities = useCallback(async () => {
+    try {
+      const token = session?.access_token;
+      const headers = token ? { Authorization: `Bearer ${token}` } : {};
+      const res = await fetch(`${API_URL}/communities`, { headers });
+      const data = await res.json();
+      if (data.success && Array.isArray(data.data) && data.data.length > 0) {
+        setCommunitiesList(data.data);
+        setDiscoveryPool(data.data.map((c) => c.name));
+        setJoinedCommunities(data.data.filter((c) => c.isJoined && !c.isOwner).map((c) => c.name));
+        setMyCommunities(data.data.filter((c) => c.isOwner).map((c) => c.name));
+      }
+    } catch (_) {}
+  }, [session]);
+
+  useEffect(() => {
+    fetchCommunities();
+  }, [fetchCommunities]);
+
+  const fetchCommunityDetails = useCallback(
+    async (groupName) => {
+      const token = session?.access_token;
+      if (!token || !groupName) return;
+      try {
+        const [msgRes, memRes] = await Promise.all([
+          fetch(`${API_URL}/communities/${encodeURIComponent(groupName)}/messages`, {
+            headers: { Authorization: `Bearer ${token}` },
+          }),
+          fetch(`${API_URL}/communities/${encodeURIComponent(groupName)}/members`, {
+            headers: { Authorization: `Bearer ${token}` },
+          }),
+        ]);
+        const msgData = await msgRes.json();
+        const memData = await memRes.json();
+        if (msgData.success && Array.isArray(msgData.data)) {
+          setGroupChats((prev) => ({ ...prev, [groupName]: msgData.data }));
+        }
+        if (memData.success && Array.isArray(memData.data)) {
+          setCommunityMembers((prev) => ({ ...prev, [groupName]: memData.data }));
+        }
+      } catch (_) {}
+    },
+    [session]
+  );
+
+  useEffect(() => {
+    if (currentGroup) {
+      fetchCommunityDetails(currentGroup);
+    }
+  }, [currentGroup, fetchCommunityDetails]);
+
+  const createNewGroup = async (name) => {
     const trimmed = name.trim();
     if (!trimmed) return;
-
-    if (myCommunities.includes(trimmed) || joinedCommunities.includes(trimmed)) {
-      alert('A community with this name already exists in your list!');
+    const token = session?.access_token;
+    if (!token) {
+      showToast('Please sign in to create a community.', 'error');
       return;
     }
 
-    setMyCommunities((prev) => [trimmed, ...prev]);
-    setGroupChats((prev) => ({
-      ...prev,
-      [trimmed]: [{ msg: `Welcome to ${trimmed}!`, time: 'Now', sender: 'System' }],
-    }));
-    setCommunityMembers((prev) => ({
-      ...prev,
-      [trimmed]: [
-        {
-          name: currentUser.name,
-          rollNumber: currentUser.rollNumber || '2025A7R025',
-          avatarColor: currentUser.avatarColor,
-        },
-      ],
-    }));
-    setCurrentGroup(trimmed);
+    try {
+      const res = await fetch(`${API_URL}/communities`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ name: trimmed }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        showToast(data.message || 'Could not create community.', 'error');
+        return;
+      }
+      await fetchCommunities();
+      setCurrentGroup(trimmed);
+      showToast(`Created community "${trimmed}"!`, 'success');
+    } catch (_) {
+      showToast('Failed to create community.', 'error');
+    }
   };
 
-  const joinGroup = (name) => {
-    if (!joinedCommunities.includes(name)) {
-      setJoinedCommunities((prev) => [...prev, name]);
-      setGroupChats((prev) => ({
-        ...prev,
-        [name]: prev[name] || [{ msg: `You joined ${name}!`, time: 'Now', sender: 'System' }],
-      }));
-      setCommunityMembers((prev) => {
-        const existing = prev[name] || [];
-        if (!existing.some((m) => m.rollNumber === currentUser.rollNumber)) {
-          return {
-            ...prev,
-            [name]: [
-              ...existing,
-              {
-                name: currentUser.name,
-                rollNumber: currentUser.rollNumber || '2025A7R025',
-                avatarColor: currentUser.avatarColor,
-              },
-            ],
-          };
-        }
-        return prev;
-      });
+  const joinGroup = async (name) => {
+    const token = session?.access_token;
+    if (token) {
+      try {
+        await fetch(`${API_URL}/communities/${encodeURIComponent(name)}/join`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        await fetchCommunities();
+      } catch (_) {}
     }
     setCurrentGroup(name);
-    setCommNotificationCount((prev) => Math.max(0, prev - 1));
   };
 
-  const leaveGroup = (name) => {
-    setJoinedCommunities((prev) => prev.filter((g) => g !== name));
-    setMyCommunities((prev) => prev.filter((g) => g !== name));
-    if (currentGroup === name) {
-      setCurrentGroup('');
+  const leaveGroup = async (name) => {
+    const token = session?.access_token;
+    if (token) {
+      try {
+        await fetch(`${API_URL}/communities/${encodeURIComponent(name)}/leave`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        await fetchCommunities();
+      } catch (_) {}
     }
+    if (currentGroup === name) setCurrentGroup('');
   };
 
-  const deleteGroup = (name) => {
-    if (window.confirm(`Delete "${name}" permanently? All group chats will be lost.`)) {
-      setMyCommunities((prev) => prev.filter((g) => g !== name));
-      if (currentGroup === name) {
-        setCurrentGroup('');
-      }
+  const deleteGroup = async (name) => {
+    if (!window.confirm(`Delete "${name}" permanently? All group chats will be lost.`)) return;
+    const token = session?.access_token;
+    if (token) {
+      try {
+        await fetch(`${API_URL}/communities/${encodeURIComponent(name)}`, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        await fetchCommunities();
+      } catch (_) {}
     }
+    if (currentGroup === name) setCurrentGroup('');
   };
 
-  const sendGroupMessage = (groupName, messageText) => {
+  const sendGroupMessage = async (groupName, messageText) => {
     if (!messageText.trim() || !groupName) return;
+    const token = session?.access_token;
+    if (!token) return;
 
-    const time = formatTime();
-    setGroupChats((prev) => ({
-      ...prev,
-      [groupName]: [...(prev[groupName] || []), { msg: messageText.trim(), time, sender: currentUser.name }],
-    }));
+    try {
+      const res = await fetch(`${API_URL}/communities/${encodeURIComponent(groupName)}/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ msg: messageText.trim() }),
+      });
+      const data = await res.json();
+      if (data.success && data.data) {
+        setGroupChats((prev) => ({
+          ...prev,
+          [groupName]: [...(prev[groupName] || []), data.data],
+        }));
+      }
+    } catch (_) {
+      const time = formatTime();
+      setGroupChats((prev) => ({
+        ...prev,
+        [groupName]: [
+          ...(prev[groupName] || []),
+          { msg: messageText.trim(), time, sender: currentUser.name, senderAvatarUrl: currentUser.avatarUrl },
+        ],
+      }));
+    }
   };
 
   // ----------------------------------------------------
-  // 5. DIRECT MESSAGING STATE
-  // ----------------------------------------------------
-  const [activeDMRecipient, setActiveDMRecipient] = useState(null);
-
-  const sendDM = (friendRoll, text) => {
-    if (!text.trim() || !friendRoll) return;
-
-    const time = formatTime();
-    const sentMsg = { text: text.trim(), time, sender: currentUser.name };
-
-    setFriends((prev) =>
-      prev.map((f) => {
-        if (f.rollNumber === friendRoll) {
-          return {
-            ...f,
-            dmHistory: [...(f.dmHistory || []), sentMsg],
-          };
-        }
-        return f;
-      })
-    );
-  };
-
-  // ----------------------------------------------------
-  // 6. CANTEEN STATE (DATABASE-BACKED)
+  // 6. CANTEEN STATE
   // ----------------------------------------------------
   const [menu, setMenu] = useState(() => loadFromStorage('campusConnectMenu', canteenMenu));
   const [cart, setCart] = useState([]);
@@ -766,40 +1188,54 @@ export function AppProvider({ children }) {
         saveToStorage('campusConnectMenu', data.data);
       }
     } catch (err) {
-      console.warn('Could not fetch canteen menu from API, using cached/demo:', err.message);
+      console.warn('Could not fetch canteen menu from API:', err.message);
     }
   }, []);
 
-  const addToCart = (item) => {
-    setCart((prev) => [...prev, item]);
-  };
+  const addToCart = (item) => setCart((prev) => [...prev, item]);
+  const removeFromCart = (index) => setCart((prev) => prev.filter((_, i) => i !== index));
 
-  const removeFromCart = (index) => {
-    setCart((prev) => prev.filter((_, i) => i !== index));
-  };
-
-  const checkout = () => {
+  const checkout = async () => {
     if (cart.length === 0) {
-      alert('Your cart is empty! Add some items first.');
+      showToast('Your cart is empty! Add some items first.', 'error');
       return false;
     }
     const total = cart.reduce((sum, item) => sum + (item.p || item.price || 0), 0);
-    const orderId = 'ORD' + Math.floor(Math.random() * 10000);
+    const token = session?.access_token;
 
-    setTimeout(() => {
-      alert(
-        `Order placed successfully!\nOrder ID: ${orderId}\nTotal: ₹${total}\nEstimated pickup: 15 minutes`
-      );
-      setCart([]);
-    }, 600);
+    try {
+      if (token) {
+        const res = await fetch(`${API_URL}/canteen/order`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ items: cart, total }),
+        });
+        const data = await res.json();
+        if (data.success) {
+          showToast(
+            `Order ${data.data.orderId} placed! Total: ₹${total} · Pickup in ~${data.data.estimatedMinutes} mins.`,
+            'success',
+            5000
+          );
+          setCart([]);
+          return true;
+        }
+      }
+    } catch (_) {}
+
+    const orderId = 'ORD' + Math.floor(1000 + Math.random() * 9000);
+    showToast(`Order ${orderId} placed! Total: ₹${total} · Pickup in ~15 mins.`, 'success', 5000);
+    setCart([]);
     return true;
   };
 
   // ----------------------------------------------------
-  // 7. EVENTS & ANNOUNCEMENTS (DATABASE-BACKED)
+  // 7. EVENTS & ANNOUNCEMENTS
   // ----------------------------------------------------
   const [events, setEvents] = useState(() => loadFromStorage('campusConnectEvents', sampleEvents));
-  const [announcements, setAnnouncements] = useState(() => loadFromStorage('campusConnectAnnouncements', sampleAnnouncements));
+  const [announcements, setAnnouncements] = useState(() =>
+    loadFromStorage('campusConnectAnnouncements', sampleAnnouncements)
+  );
 
   const fetchEvents = useCallback(async () => {
     try {
@@ -810,7 +1246,7 @@ export function AppProvider({ children }) {
         saveToStorage('campusConnectEvents', data.data);
       }
     } catch (err) {
-      console.warn('Could not fetch events from API, using cached/demo:', err.message);
+      console.warn('Could not fetch events:', err.message);
     }
   }, []);
 
@@ -823,7 +1259,7 @@ export function AppProvider({ children }) {
         saveToStorage('campusConnectAnnouncements', data.data);
       }
     } catch (err) {
-      console.warn('Could not fetch announcements from API, using cached/demo:', err.message);
+      console.warn('Could not fetch announcements:', err.message);
     }
   }, []);
 
@@ -841,7 +1277,7 @@ export function AppProvider({ children }) {
           return {
             ...evt,
             registered,
-            attendees: (evt.attendees || 0) + (registered ? 1 : -1),
+            attendees: Math.max(0, (evt.attendees || 0) + (registered ? 1 : -1)),
           };
         }
         return evt;
@@ -850,9 +1286,8 @@ export function AppProvider({ children }) {
 
     try {
       await fetch(`${API_URL}/events/${eventId}/rsvp`, { method: 'POST' });
-    } catch (e) {
-      // Non-blocking
-    }
+      showToast('Event RSVP updated!', 'success');
+    } catch (_) {}
   };
 
   // ----------------------------------------------------
@@ -1048,13 +1483,19 @@ export function AppProvider({ children }) {
     }
   };
 
-  const pendingRequestsCount = friendRequests.filter(
-    (req) => req.to === currentUser.rollNumber && req.status === 'pending'
-  ).length;
+  const pendingRequestsCount = friendRequests.length;
+  const savedPosts = posts.filter((p) => p.saved);
 
   return (
     <AppContext.Provider
       value={{
+        API_URL,
+        // Theme & Toasts
+        theme,
+        toggleTheme,
+        toasts,
+        showToast,
+        dismissToast,
         // Auth
         session,
         authLoading,
@@ -1063,10 +1504,13 @@ export function AppProvider({ children }) {
         logout,
         currentUser,
         updateUserProfile,
+        searchStudents,
         // Friends
         friends,
         friendRequests,
+        outgoingRequests,
         pendingRequestsCount,
+        fetchFriends,
         getFriendshipStatus,
         sendFriendRequest,
         acceptFriendRequest,
@@ -1074,6 +1518,7 @@ export function AppProvider({ children }) {
         removeFriend,
         // Global Feed & Posts
         posts,
+        savedPosts,
         postsLoading,
         fetchPosts,
         comments,
@@ -1081,12 +1526,14 @@ export function AppProvider({ children }) {
         setSearchQuery,
         addPost,
         likePost,
+        toggleSavePost,
         deletePost,
         fetchComments,
         addComment,
         likeComment,
         toggleReplies,
         // Communities
+        communitiesList,
         discoveryPool,
         joinedCommunities,
         myCommunities,
@@ -1102,9 +1549,18 @@ export function AppProvider({ children }) {
         deleteGroup,
         sendGroupMessage,
         // DMs
-        activeDMRecipient,
-        setActiveDMRecipient,
-        sendDM,
+        conversations,
+        activeConversationId,
+        setActiveConversationId,
+        messagesByConv,
+        dmLoading,
+        totalUnreadDMs,
+        fetchConversations,
+        openOrStartConversation,
+        fetchConversationMessages,
+        sendDMMessage,
+        markConversationRead,
+        startDMWithFriend,
         // Canteen
         menu,
         cart,

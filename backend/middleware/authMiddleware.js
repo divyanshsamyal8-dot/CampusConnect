@@ -8,7 +8,8 @@ import { pool } from '../config/db.js';
 export async function ensureProfile(user) {
   try {
     const existing = await pool.query(
-      'SELECT id, full_name, roll_number, avatar_url, role, created_at FROM public.profiles WHERE id = $1',
+      `SELECT id, full_name, roll_number, avatar_url, role, bio, department, year_of_study, last_seen_at, created_at
+       FROM public.profiles WHERE id = $1`,
       [user.id]
     );
 
@@ -16,11 +17,14 @@ export async function ensureProfile(user) {
       // Auto-elevate campusconnect@mietjammu.in if not already admin
       if (user.email === 'campusconnect@mietjammu.in' && existing.rows[0].role !== 'admin') {
         const updated = await pool.query(
-          "UPDATE public.profiles SET role = 'admin' WHERE id = $1 RETURNING id, full_name, roll_number, avatar_url, role, created_at",
+          `UPDATE public.profiles SET role = 'admin', last_seen_at = NOW() WHERE id = $1
+           RETURNING id, full_name, roll_number, avatar_url, role, bio, department, year_of_study, last_seen_at, created_at`,
           [user.id]
         );
         return updated.rows[0];
       }
+      // Update last_seen_at asynchronously (non-blocking)
+      pool.query('UPDATE public.profiles SET last_seen_at = NOW() WHERE id = $1', [user.id]).catch(() => {});
       return existing.rows[0];
     }
 
@@ -37,21 +41,25 @@ export async function ensureProfile(user) {
     const assignedRole = user.email === 'campusconnect@mietjammu.in' ? 'admin' : 'student';
 
     const inserted = await pool.query(
-      `INSERT INTO public.profiles (id, full_name, roll_number, avatar_url, role)
-       VALUES ($1, $2, $3, $4, $5)
-       ON CONFLICT (id) DO UPDATE SET updated_at = NOW()
-       RETURNING id, full_name, roll_number, avatar_url, role, created_at`,
+      `INSERT INTO public.profiles (id, full_name, roll_number, avatar_url, role, last_seen_at)
+       VALUES ($1, $2, $3, $4, $5, NOW())
+       ON CONFLICT (id) DO UPDATE SET updated_at = NOW(), last_seen_at = NOW()
+       RETURNING id, full_name, roll_number, avatar_url, role, bio, department, year_of_study, last_seen_at, created_at`,
       [user.id, fullName, rollNumber, metadata.avatar_url || null, assignedRole]
     );
 
     return inserted.rows[0];
   } catch (err) {
     console.error('Error ensuring profile for user:', user.id, err.message);
-    const fallback = await pool.query(
-      'SELECT id, full_name, roll_number, avatar_url, role, created_at FROM public.profiles WHERE id = $1',
-      [user.id]
-    );
-    if (fallback.rows.length > 0) return fallback.rows[0];
+    try {
+      const fallback = await pool.query(
+        'SELECT id, full_name, roll_number, avatar_url, role, created_at FROM public.profiles WHERE id = $1',
+        [user.id]
+      );
+      if (fallback.rows.length > 0) return fallback.rows[0];
+    } catch (_) {
+      // Ignore secondary fallback error
+    }
     return null;
   }
 }
@@ -81,6 +89,7 @@ export const authenticateUser = async (req, res, next) => {
       });
     }
 
+    req.accessToken = token;
     req.user = data.user;
     req.profile = await ensureProfile(data.user);
     next();
@@ -104,6 +113,7 @@ export const optionalAuthenticateUser = async (req, res, next) => {
       const token = authHeader.split(' ')[1];
       const { data } = await supabase.auth.getUser(token);
       if (data?.user) {
+        req.accessToken = token;
         req.user = data.user;
         req.profile = await ensureProfile(data.user);
       }

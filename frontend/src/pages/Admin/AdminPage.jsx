@@ -237,11 +237,11 @@ export default function AdminPage() {
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <h1 className="section-header" style={{ margin: 0 }}>Central Admin Control Panel</h1>
-            <span style={{ background: '#7C3AED', color: '#fff', fontSize: '11px', fontWeight: 800, padding: '4px 10px', borderRadius: '12px' }}>
+            <span style={{ background: 'var(--primary)', color: '#fff', fontSize: '11px', fontWeight: 800, padding: '4px 10px', borderRadius: '12px' }}>
               ADMIN PRIVILEGES ACTIVE
             </span>
           </div>
-          <p style={{ color: '#71717A', margin: '4px 0 0 0', fontSize: '14px' }}>
+          <p style={{ color: 'var(--text-secondary)', margin: '4px 0 0 0', fontSize: '14px' }}>
             Logged in as <strong>{currentUser?.email}</strong> (Role: {currentUser?.role || 'admin'})
           </p>
         </div>
@@ -266,8 +266,8 @@ export default function AdminPage() {
             borderRadius: '8px',
             fontSize: '14px',
             fontWeight: 500,
-            background: alertMsg.type === 'error' ? '#FEE2E2' : '#DCFCE7',
-            color: alertMsg.type === 'error' ? '#991B1B' : '#166534',
+            background: alertMsg.type === 'error' ? 'var(--danger-soft)' : 'var(--success-soft)',
+            color: alertMsg.type === 'error' ? 'var(--danger)' : 'var(--success)',
             border: `1px solid ${alertMsg.type === 'error' ? '#F87171' : '#86EFAC'}`,
           }}
         >
@@ -280,7 +280,7 @@ export default function AdminPage() {
         style={{
           display: 'flex',
           gap: '8px',
-          borderBottom: '2px solid #E4E4E7',
+          borderBottom: '2px solid var(--border)',
           marginBottom: '25px',
           overflowX: 'auto',
           paddingBottom: '2px',
@@ -302,8 +302,8 @@ export default function AdminPage() {
               cursor: 'pointer',
               fontSize: '14px',
               fontWeight: activeTab === tab.id ? 700 : 500,
-              color: activeTab === tab.id ? '#7C3AED' : '#71717A',
-              borderBottom: activeTab === tab.id ? '3px solid #7C3AED' : '3px solid transparent',
+              color: activeTab === tab.id ? 'var(--primary)' : 'var(--text-secondary)',
+              borderBottom: activeTab === tab.id ? '3px solid var(--primary)' : '3px solid transparent',
               transition: 'all 0.15s ease',
               whiteSpace: 'nowrap',
             }}
@@ -320,7 +320,7 @@ export default function AdminPage() {
         <div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', marginBottom: '28px' }}>
             <div className="card" style={{ borderLeft: '4px solid #2563EB', margin: 0, padding: '20px' }}>
-              <div style={{ fontSize: '11px', textTransform: 'uppercase', color: '#71717A', fontWeight: 700 }}>
+              <div style={{ fontSize: '11px', textTransform: 'uppercase', color: 'var(--text-secondary)', fontWeight: 700 }}>
                 Canteen Food Items
               </div>
               <div style={{ fontSize: '32px', fontWeight: 800, color: '#2563EB', marginTop: '6px' }}>
@@ -329,43 +329,43 @@ export default function AdminPage() {
               <div style={{ fontSize: '12px', color: '#10B981', marginTop: '4px' }}>Active in PostgreSQL</div>
             </div>
 
-            <div className="card" style={{ borderLeft: '4px solid #7C3AED', margin: 0, padding: '20px' }}>
-              <div style={{ fontSize: '11px', textTransform: 'uppercase', color: '#71717A', fontWeight: 700 }}>
+            <div className="card" style={{ borderLeft: '4px solid var(--primary)', margin: 0, padding: '20px' }}>
+              <div style={{ fontSize: '11px', textTransform: 'uppercase', color: 'var(--text-secondary)', fontWeight: 700 }}>
                 Campus Events
               </div>
-              <div style={{ fontSize: '32px', fontWeight: 800, color: '#7C3AED', marginTop: '6px' }}>
+              <div style={{ fontSize: '32px', fontWeight: 800, color: 'var(--primary)', marginTop: '6px' }}>
                 {telemetry?.eventsCount ?? events.length}
               </div>
-              <div style={{ fontSize: '12px', color: '#71717A', marginTop: '4px' }}>Live student listings</div>
+              <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '4px' }}>Live student listings</div>
             </div>
 
             <div className="card" style={{ borderLeft: '4px solid #0D9488', margin: 0, padding: '20px' }}>
-              <div style={{ fontSize: '11px', textTransform: 'uppercase', color: '#71717A', fontWeight: 700 }}>
+              <div style={{ fontSize: '11px', textTransform: 'uppercase', color: 'var(--text-secondary)', fontWeight: 700 }}>
                 Announcements
               </div>
               <div style={{ fontSize: '32px', fontWeight: 800, color: '#0D9488', marginTop: '6px' }}>
                 {telemetry?.announcementsCount ?? announcements.length}
               </div>
-              <div style={{ fontSize: '12px', color: '#71717A', marginTop: '4px' }}>Official notifications</div>
+              <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '4px' }}>Official notifications</div>
             </div>
 
             <div className="card" style={{ borderLeft: '4px solid #EA580C', margin: 0, padding: '20px' }}>
-              <div style={{ fontSize: '11px', textTransform: 'uppercase', color: '#71717A', fontWeight: 700 }}>
+              <div style={{ fontSize: '11px', textTransform: 'uppercase', color: 'var(--text-secondary)', fontWeight: 700 }}>
                 Global Posts
               </div>
               <div style={{ fontSize: '32px', fontWeight: 800, color: '#EA580C', marginTop: '6px' }}>
                 {telemetry?.postsCount ?? posts.length}
               </div>
-              <div style={{ fontSize: '12px', color: '#71717A', marginTop: '4px' }}>Community feed entries</div>
+              <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '4px' }}>Community feed entries</div>
             </div>
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '20px' }}>
             <div className="card" style={{ padding: '24px' }}>
-              <h3 style={{ marginTop: 0, marginBottom: '14px', fontSize: '17px', color: '#18181B' }}>
+              <h3 style={{ marginTop: 0, marginBottom: '14px', fontSize: '17px', color: 'var(--text-primary)' }}>
                 🚀 Quick Administrative Actions
               </h3>
-              <p style={{ color: '#71717A', fontSize: '13px', lineHeight: 1.5, marginBottom: '18px' }}>
+              <p style={{ color: 'var(--text-secondary)', fontSize: '13px', lineHeight: 1.5, marginBottom: '18px' }}>
                 Perform instant real-time modifications directly to the database:
               </p>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
@@ -375,7 +375,7 @@ export default function AdminPage() {
                   onClick={() => { setActiveTab('canteen'); setShowCanteenModal(true); setEditingCanteenId(null); }}
                 >
                   <span>🍽️ <strong>Add New Canteen Item</strong></span>
-                  <span style={{ color: '#7C3AED' }}>+ Add Item →</span>
+                  <span style={{ color: 'var(--primary)' }}>+ Add Item →</span>
                 </button>
                 <button
                   className="btn btn-secondary"
@@ -383,7 +383,7 @@ export default function AdminPage() {
                   onClick={() => { setActiveTab('events'); setShowEventModal(true); setEditingEventId(null); }}
                 >
                   <span>📅 <strong>Publish College Event</strong></span>
-                  <span style={{ color: '#7C3AED' }}>+ Add Event →</span>
+                  <span style={{ color: 'var(--primary)' }}>+ Add Event →</span>
                 </button>
                 <button
                   className="btn btn-secondary"
@@ -391,25 +391,25 @@ export default function AdminPage() {
                   onClick={() => { setActiveTab('announcements'); setShowAnnModal(true); setEditingAnnId(null); }}
                 >
                   <span>📢 <strong>Broadcast Announcement</strong></span>
-                  <span style={{ color: '#7C3AED' }}>+ Broadcast →</span>
+                  <span style={{ color: 'var(--primary)' }}>+ Broadcast →</span>
                 </button>
               </div>
             </div>
 
             <div className="card" style={{ padding: '24px' }}>
-              <h3 style={{ marginTop: 0, marginBottom: '14px', fontSize: '17px', color: '#18181B' }}>
+              <h3 style={{ marginTop: 0, marginBottom: '14px', fontSize: '17px', color: 'var(--text-primary)' }}>
                 🛡️ Security & Role Architecture
               </h3>
-              <ul style={{ listStyle: 'none', padding: 0, margin: 0, fontSize: '13px', color: '#3F3F46', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                <li style={{ padding: '8px 0', borderBottom: '1px solid #F4F4F6', display: 'flex', justifyContent: 'space-between' }}>
+              <ul style={{ listStyle: 'none', padding: 0, margin: 0, fontSize: '13px', color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <li style={{ padding: '8px 0', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between' }}>
                   <span>Admin Identity:</span>
                   <strong>campusconnect@mietjammu.in</strong>
                 </li>
-                <li style={{ padding: '8px 0', borderBottom: '1px solid #F4F4F6', display: 'flex', justifyContent: 'space-between' }}>
+                <li style={{ padding: '8px 0', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between' }}>
                   <span>Backend Auth Enforcement:</span>
                   <span style={{ color: '#10B981', fontWeight: 700 }}>requireAdmin Middleware</span>
                 </li>
-                <li style={{ padding: '8px 0', borderBottom: '1px solid #F4F4F6', display: 'flex', justifyContent: 'space-between' }}>
+                <li style={{ padding: '8px 0', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between' }}>
                   <span>Student Route Protection:</span>
                   <span style={{ color: '#10B981', fontWeight: 700 }}>403 Forbidden Blocked</span>
                 </li>
@@ -430,14 +430,14 @@ export default function AdminPage() {
         <div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '10px' }}>
             <div>
-              <h2 style={{ margin: 0, fontSize: '20px', color: '#18181B' }}>Canteen Menu Inventory</h2>
-              <p style={{ margin: '4px 0 0 0', color: '#71717A', fontSize: '13px' }}>
+              <h2 style={{ margin: 0, fontSize: '20px', color: 'var(--text-primary)' }}>Canteen Menu Inventory</h2>
+              <p style={{ margin: '4px 0 0 0', color: 'var(--text-secondary)', fontSize: '13px' }}>
                 Changes made here immediately reflect on the student Canteen page.
               </p>
             </div>
             <button
               className="btn btn-primary"
-              style={{ background: '#7C3AED' }}
+              style={{ background: 'var(--primary)' }}
               onClick={() => {
                 setCanteenForm({ name: '', category: 'snacks', price: '', image_url: '🥪', description: '', is_available: true });
                 setEditingCanteenId(null);
@@ -450,14 +450,14 @@ export default function AdminPage() {
 
           {/* Modal / Form Card */}
           {showCanteenModal && (
-            <div className="card" style={{ marginBottom: '25px', border: '2px solid #7C3AED', background: '#FAFAFE' }}>
-              <h3 style={{ marginTop: 0, marginBottom: '16px', color: '#7C3AED' }}>
+            <div className="card" style={{ marginBottom: '25px', border: '2px solid var(--primary)', background: 'var(--surface-muted)' }}>
+              <h3 style={{ marginTop: 0, marginBottom: '16px', color: 'var(--primary)' }}>
                 {editingCanteenId ? '✏️ Edit Food Item' : '➕ Add New Food Item'}
               </h3>
               <form onSubmit={handleSaveCanteenItem}>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px', marginBottom: '14px' }}>
                   <div>
-                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#3F3F46', marginBottom: '4px' }}>Item Name *</label>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '4px' }}>Item Name *</label>
                     <input
                       type="text"
                       className="clean-outlined-input"
@@ -468,7 +468,7 @@ export default function AdminPage() {
                     />
                   </div>
                   <div>
-                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#3F3F46', marginBottom: '4px' }}>Price (₹) *</label>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '4px' }}>Price (₹) *</label>
                     <input
                       type="number"
                       step="1"
@@ -480,7 +480,7 @@ export default function AdminPage() {
                     />
                   </div>
                   <div>
-                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#3F3F46', marginBottom: '4px' }}>Category</label>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '4px' }}>Category</label>
                     <select
                       className="clean-outlined-select"
                       value={canteenForm.category}
@@ -494,7 +494,7 @@ export default function AdminPage() {
                     </select>
                   </div>
                   <div>
-                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#3F3F46', marginBottom: '4px' }}>Icon / Emoji</label>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '4px' }}>Icon / Emoji</label>
                     <input
                       type="text"
                       className="clean-outlined-input"
@@ -506,7 +506,7 @@ export default function AdminPage() {
                 </div>
 
                 <div style={{ marginBottom: '14px' }}>
-                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#3F3F46', marginBottom: '4px' }}>Description</label>
+                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '4px' }}>Description</label>
                   <input
                     type="text"
                     className="clean-outlined-input"
@@ -524,13 +524,13 @@ export default function AdminPage() {
                     onChange={(e) => setCanteenForm({ ...canteenForm, is_available: e.target.checked })}
                     style={{ width: '18px', height: '18px', cursor: 'pointer' }}
                   />
-                  <label htmlFor="is_available_chk" style={{ fontSize: '14px', color: '#18181B', cursor: 'pointer' }}>
+                  <label htmlFor="is_available_chk" style={{ fontSize: '14px', color: 'var(--text-primary)', cursor: 'pointer' }}>
                     Available for student orders immediately
                   </label>
                 </div>
 
                 <div style={{ display: 'flex', gap: '10px' }}>
-                  <button type="submit" className="btn btn-primary" disabled={loading} style={{ background: '#7C3AED' }}>
+                  <button type="submit" className="btn btn-primary" disabled={loading} style={{ background: 'var(--primary)' }}>
                     {loading ? 'Saving...' : (editingCanteenId ? 'Save Changes' : 'Publish Item')}
                   </button>
                   <button type="button" className="btn btn-secondary" onClick={() => setShowCanteenModal(false)}>
@@ -553,15 +553,15 @@ export default function AdminPage() {
                   flexDirection: 'column',
                   gap: '10px',
                   opacity: item.is_available === false ? 0.65 : 1,
-                  border: item.is_available === false ? '1px dashed #D4D4D8' : '1px solid #E4E4E7',
+                  border: item.is_available === false ? '1px dashed var(--border)' : '1px solid var(--border)',
                 }}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                     <span style={{ fontSize: '32px' }}>{item.icon || item.image_url || '🍽️'}</span>
                     <div>
-                      <h4 style={{ margin: 0, fontSize: '16px', color: '#18181B' }}>{item.name || item.n}</h4>
-                      <span style={{ fontSize: '12px', textTransform: 'capitalize', color: '#71717A' }}>{item.category}</span>
+                      <h4 style={{ margin: 0, fontSize: '16px', color: 'var(--text-primary)' }}>{item.name || item.n}</h4>
+                      <span style={{ fontSize: '12px', textTransform: 'capitalize', color: 'var(--text-secondary)' }}>{item.category}</span>
                     </div>
                   </div>
                   <span style={{ fontSize: '18px', fontWeight: 800, color: '#10B981' }}>
@@ -570,18 +570,18 @@ export default function AdminPage() {
                 </div>
 
                 {item.description && (
-                  <p style={{ margin: '4px 0 8px 0', fontSize: '13px', color: '#52525B', lineHeight: 1.4 }}>
+                  <p style={{ margin: '4px 0 8px 0', fontSize: '13px', color: 'var(--text-secondary)', lineHeight: 1.4 }}>
                     {item.description}
                   </p>
                 )}
 
-                <div style={{ marginTop: 'auto', paddingTop: '10px', borderTop: '1px solid #F4F4F6', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div style={{ marginTop: 'auto', paddingTop: '10px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <button
                     onClick={() => handleToggleCanteenAvailability(item)}
                     style={{
                       border: 'none',
-                      background: item.is_available === false ? '#FEE2E2' : '#DCFCE7',
-                      color: item.is_available === false ? '#991B1B' : '#166534',
+                      background: item.is_available === false ? 'var(--danger-soft)' : 'var(--success-soft)',
+                      color: item.is_available === false ? 'var(--danger)' : 'var(--success)',
                       padding: '4px 10px',
                       borderRadius: '12px',
                       fontSize: '12px',
@@ -633,14 +633,14 @@ export default function AdminPage() {
         <div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '10px' }}>
             <div>
-              <h2 style={{ margin: 0, fontSize: '20px', color: '#18181B' }}>Campus Events Management</h2>
-              <p style={{ margin: '4px 0 0 0', color: '#71717A', fontSize: '13px' }}>
+              <h2 style={{ margin: 0, fontSize: '20px', color: 'var(--text-primary)' }}>Campus Events Management</h2>
+              <p style={{ margin: '4px 0 0 0', color: 'var(--text-secondary)', fontSize: '13px' }}>
                 Add, edit, and publish events for student RSVPs.
               </p>
             </div>
             <button
               className="btn btn-primary"
-              style={{ background: '#7C3AED' }}
+              style={{ background: 'var(--primary)' }}
               onClick={() => {
                 setEventForm({ title: '', date: '', location: '', category: 'Technical', description: '', is_published: true });
                 setEditingEventId(null);
@@ -653,14 +653,14 @@ export default function AdminPage() {
 
           {/* Event Modal / Form */}
           {showEventModal && (
-            <div className="card" style={{ marginBottom: '25px', border: '2px solid #7C3AED', background: '#FAFAFE' }}>
-              <h3 style={{ marginTop: 0, marginBottom: '16px', color: '#7C3AED' }}>
+            <div className="card" style={{ marginBottom: '25px', border: '2px solid var(--primary)', background: 'var(--surface-muted)' }}>
+              <h3 style={{ marginTop: 0, marginBottom: '16px', color: 'var(--primary)' }}>
                 {editingEventId ? '✏️ Edit Event' : '➕ Add College Event'}
               </h3>
               <form onSubmit={handleSaveEvent}>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px', marginBottom: '14px' }}>
                   <div>
-                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#3F3F46', marginBottom: '4px' }}>Event Title *</label>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '4px' }}>Event Title *</label>
                     <input
                       type="text"
                       className="clean-outlined-input"
@@ -671,7 +671,7 @@ export default function AdminPage() {
                     />
                   </div>
                   <div>
-                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#3F3F46', marginBottom: '4px' }}>Date & Schedule *</label>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '4px' }}>Date & Schedule *</label>
                     <input
                       type="text"
                       className="clean-outlined-input"
@@ -682,7 +682,7 @@ export default function AdminPage() {
                     />
                   </div>
                   <div>
-                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#3F3F46', marginBottom: '4px' }}>Venue / Location *</label>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '4px' }}>Venue / Location *</label>
                     <input
                       type="text"
                       className="clean-outlined-input"
@@ -693,7 +693,7 @@ export default function AdminPage() {
                     />
                   </div>
                   <div>
-                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#3F3F46', marginBottom: '4px' }}>Category</label>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '4px' }}>Category</label>
                     <select
                       className="clean-outlined-select"
                       value={eventForm.category}
@@ -709,7 +709,7 @@ export default function AdminPage() {
                 </div>
 
                 <div style={{ marginBottom: '14px' }}>
-                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#3F3F46', marginBottom: '4px' }}>Description</label>
+                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '4px' }}>Description</label>
                   <textarea
                     rows={3}
                     className="clean-outlined-input"
@@ -728,13 +728,13 @@ export default function AdminPage() {
                     onChange={(e) => setEventForm({ ...eventForm, is_published: e.target.checked })}
                     style={{ width: '18px', height: '18px', cursor: 'pointer' }}
                   />
-                  <label htmlFor="is_event_pub" style={{ fontSize: '14px', color: '#18181B', cursor: 'pointer' }}>
+                  <label htmlFor="is_event_pub" style={{ fontSize: '14px', color: 'var(--text-primary)', cursor: 'pointer' }}>
                     Publish to student Events feed immediately
                   </label>
                 </div>
 
                 <div style={{ display: 'flex', gap: '10px' }}>
-                  <button type="submit" className="btn btn-primary" disabled={loading} style={{ background: '#7C3AED' }}>
+                  <button type="submit" className="btn btn-primary" disabled={loading} style={{ background: 'var(--primary)' }}>
                     {loading ? 'Saving...' : (editingEventId ? 'Save Changes' : 'Publish Event')}
                   </button>
                   <button type="button" className="btn btn-secondary" onClick={() => setShowEventModal(false)}>
@@ -759,8 +759,8 @@ export default function AdminPage() {
                         onClick={() => handleToggleEventPublish(event)}
                         style={{
                           border: 'none',
-                          background: event.is_published === false ? '#FEE2E2' : '#DCFCE7',
-                          color: event.is_published === false ? '#991B1B' : '#166534',
+                          background: event.is_published === false ? 'var(--danger-soft)' : 'var(--success-soft)',
+                          color: event.is_published === false ? 'var(--danger)' : 'var(--success)',
                           padding: '3px 8px',
                           borderRadius: '10px',
                           fontSize: '11px',
@@ -770,16 +770,16 @@ export default function AdminPage() {
                       >
                         {event.is_published === false ? 'Draft / Hidden' : '✓ Published'}
                       </button>
-                      <span style={{ fontSize: '12px', color: '#71717A' }}>📍 {event.location}</span>
+                      <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>📍 {event.location}</span>
                     </div>
-                    <h3 style={{ margin: '4px 0 8px 0', fontSize: '18px', color: '#18181B' }}>{event.title}</h3>
-                    <p style={{ margin: 0, fontSize: '14px', color: '#52525B', lineHeight: 1.5 }}>
+                    <h3 style={{ margin: '4px 0 8px 0', fontSize: '18px', color: 'var(--text-primary)' }}>{event.title}</h3>
+                    <p style={{ margin: 0, fontSize: '14px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
                       {event.description}
                     </p>
                   </div>
 
                   <div style={{ textAlign: 'right', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    <span style={{ fontSize: '13px', fontWeight: 600, color: '#71717A' }}>
+                    <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-secondary)' }}>
                       📅 {event.date}
                     </span>
                     <span style={{ fontSize: '12px', color: '#10B981', fontWeight: 600 }}>
@@ -827,14 +827,14 @@ export default function AdminPage() {
         <div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '10px' }}>
             <div>
-              <h2 style={{ margin: 0, fontSize: '20px', color: '#18181B' }}>Official Announcements</h2>
-              <p style={{ margin: '4px 0 0 0', color: '#71717A', fontSize: '13px' }}>
+              <h2 style={{ margin: 0, fontSize: '20px', color: 'var(--text-primary)' }}>Official Announcements</h2>
+              <p style={{ margin: '4px 0 0 0', color: 'var(--text-secondary)', fontSize: '13px' }}>
                 Broadcast notices directly to student dashboards.
               </p>
             </div>
             <button
               className="btn btn-primary"
-              style={{ background: '#7C3AED' }}
+              style={{ background: 'var(--primary)' }}
               onClick={() => {
                 setAnnForm({ title: '', content: '', sender: 'Campus Administration', priority: 'Medium', category: 'General', is_published: true });
                 setEditingAnnId(null);
@@ -847,14 +847,14 @@ export default function AdminPage() {
 
           {/* Announcement Modal / Form */}
           {showAnnModal && (
-            <div className="card" style={{ marginBottom: '25px', border: '2px solid #7C3AED', background: '#FAFAFE' }}>
-              <h3 style={{ marginTop: 0, marginBottom: '16px', color: '#7C3AED' }}>
+            <div className="card" style={{ marginBottom: '25px', border: '2px solid var(--primary)', background: 'var(--surface-muted)' }}>
+              <h3 style={{ marginTop: 0, marginBottom: '16px', color: 'var(--primary)' }}>
                 {editingAnnId ? '✏️ Edit Announcement' : '➕ Broadcast New Announcement'}
               </h3>
               <form onSubmit={handleSaveAnnouncement}>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px', marginBottom: '14px' }}>
                   <div>
-                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#3F3F46', marginBottom: '4px' }}>Announcement Title *</label>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '4px' }}>Announcement Title *</label>
                     <input
                       type="text"
                       className="clean-outlined-input"
@@ -865,7 +865,7 @@ export default function AdminPage() {
                     />
                   </div>
                   <div>
-                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#3F3F46', marginBottom: '4px' }}>Issuing Authority</label>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '4px' }}>Issuing Authority</label>
                     <input
                       type="text"
                       className="clean-outlined-input"
@@ -875,7 +875,7 @@ export default function AdminPage() {
                     />
                   </div>
                   <div>
-                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#3F3F46', marginBottom: '4px' }}>Priority Level</label>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '4px' }}>Priority Level</label>
                     <select
                       className="clean-outlined-select"
                       value={annForm.priority}
@@ -887,7 +887,7 @@ export default function AdminPage() {
                     </select>
                   </div>
                   <div>
-                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#3F3F46', marginBottom: '4px' }}>Category</label>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '4px' }}>Category</label>
                     <input
                       type="text"
                       className="clean-outlined-input"
@@ -899,7 +899,7 @@ export default function AdminPage() {
                 </div>
 
                 <div style={{ marginBottom: '14px' }}>
-                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#3F3F46', marginBottom: '4px' }}>Notice Content *</label>
+                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '4px' }}>Notice Content *</label>
                   <textarea
                     rows={4}
                     className="clean-outlined-input"
@@ -919,13 +919,13 @@ export default function AdminPage() {
                     onChange={(e) => setAnnForm({ ...annForm, is_published: e.target.checked })}
                     style={{ width: '18px', height: '18px', cursor: 'pointer' }}
                   />
-                  <label htmlFor="is_ann_pub" style={{ fontSize: '14px', color: '#18181B', cursor: 'pointer' }}>
+                  <label htmlFor="is_ann_pub" style={{ fontSize: '14px', color: 'var(--text-primary)', cursor: 'pointer' }}>
                     Publish to student announcements dashboard immediately
                   </label>
                 </div>
 
                 <div style={{ display: 'flex', gap: '10px' }}>
-                  <button type="submit" className="btn btn-primary" disabled={loading} style={{ background: '#7C3AED' }}>
+                  <button type="submit" className="btn btn-primary" disabled={loading} style={{ background: 'var(--primary)' }}>
                     {loading ? 'Saving...' : (editingAnnId ? 'Save Changes' : 'Publish Announcement')}
                   </button>
                   <button type="button" className="btn btn-secondary" onClick={() => setShowAnnModal(false)}>
@@ -966,8 +966,8 @@ export default function AdminPage() {
                         onClick={() => handleToggleAnnPublish(ann)}
                         style={{
                           border: 'none',
-                          background: ann.is_published === false ? '#FEE2E2' : '#DCFCE7',
-                          color: ann.is_published === false ? '#991B1B' : '#166534',
+                          background: ann.is_published === false ? 'var(--danger-soft)' : 'var(--success-soft)',
+                          color: ann.is_published === false ? 'var(--danger)' : 'var(--success)',
                           padding: '3px 8px',
                           borderRadius: '10px',
                           fontSize: '11px',
@@ -977,10 +977,10 @@ export default function AdminPage() {
                       >
                         {ann.is_published === false ? 'Draft / Hidden' : '✓ Published'}
                       </button>
-                      <span style={{ fontSize: '12px', color: '#71717A' }}>Issued by: <strong>{ann.sender}</strong></span>
+                      <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>Issued by: <strong>{ann.sender}</strong></span>
                     </div>
-                    <h3 style={{ margin: '4px 0 8px 0', fontSize: '18px', color: '#18181B' }}>{ann.title}</h3>
-                    <p style={{ margin: 0, fontSize: '14px', color: '#52525B', lineHeight: 1.5 }}>
+                    <h3 style={{ margin: '4px 0 8px 0', fontSize: '18px', color: 'var(--text-primary)' }}>{ann.title}</h3>
+                    <p style={{ margin: 0, fontSize: '14px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
                       {ann.content}
                     </p>
                   </div>

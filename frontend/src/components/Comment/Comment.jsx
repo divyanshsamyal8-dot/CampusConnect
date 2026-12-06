@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import Avatar from '../Common/Avatar';
 import { ThumbsUpIcon, ChevronDownIcon } from '../Icons/Icons';
 
 export default function Comment({ comment, postId }) {
@@ -20,12 +21,13 @@ export default function Comment({ comment, postId }) {
     <div className={`comment ${comment.isReply ? 'reply' : ''}`} id={`comment-${comment.id}`}>
       <div className="comment-header">
         <div className="comment-author">
-          <div
-            className="comment-author-avatar"
-            style={{ backgroundColor: comment.avatarColor || '#2563EB' }}
-          >
-            {comment.authorInitial || (comment.author ? comment.author.charAt(0).toUpperCase() : 'S')}
-          </div>
+          <Avatar
+            src={comment.avatarUrl}
+            name={comment.author}
+            color={comment.avatarColor}
+            isAnon={comment.isAnon}
+            size={28}
+          />
           <span className="comment-author-name">{comment.author}</span>
         </div>
         <div className="comment-time">{comment.time}</div>
@@ -62,10 +64,7 @@ export default function Comment({ comment, postId }) {
               rows={2}
               autoFocus
             />
-            <button
-              className="comment-submit-btn"
-              onClick={handleSendReply}
-            >
+            <button className="comment-submit-btn" onClick={handleSendReply}>
               Reply
             </button>
           </div>

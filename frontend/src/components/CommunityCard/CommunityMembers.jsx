@@ -1,8 +1,11 @@
 import React from 'react';
 import { useApp } from '../../context/AppContext';
+import Avatar from '../Common/Avatar';
+import { UsersIcon } from '../Icons/Icons';
 
 export default function CommunityMembers({ groupName }) {
   const {
+    currentUser,
     communityMembers,
     getFriendshipStatus,
     sendFriendRequest,
@@ -13,34 +16,39 @@ export default function CommunityMembers({ groupName }) {
   return (
     <div className="community-members">
       <div className="members-header">
-        <span>👥</span> Group Members (<span>{members.length}</span>)
+        <UsersIcon size={15} color="var(--primary)" />
+        <span>Group Members ({members.length})</span>
       </div>
       <div className="members-grid">
         {members.map((member, idx) => {
-          const friendshipStatus = getFriendshipStatus(member.rollNumber);
+          const isMe = member.id === currentUser.id || member.rollNumber === currentUser.rollNumber;
+          const friendshipStatus = getFriendshipStatus(member.rollNumber, member.id);
           const isPending = friendshipStatus === 'pending';
           const isFriend = friendshipStatus === 'friends';
-          const isDisabled = isPending || isFriend;
 
           return (
-            <div key={member.rollNumber || idx} className="member-item">
-              <div
-                className="member-avatar"
-                style={{ background: member.avatarColor || 'var(--gradient-1)' }}
-              >
-                {member.name ? member.name.charAt(0).toUpperCase() : 'M'}
-              </div>
+            <div key={member.id || member.rollNumber || idx} className="member-item">
+              <Avatar
+                src={member.avatarUrl}
+                name={member.name}
+                color={member.avatarColor}
+                size={34}
+              />
               <div className="member-info">
-                <div className="member-name">{member.name}</div>
+                <div className="member-name">
+                  {member.name} {isMe && <span style={{ color: 'var(--text-muted)' }}>(You)</span>}
+                </div>
                 <div className="member-roll">{member.rollNumber}</div>
               </div>
-              <button
-                className={`member-action-btn ${isFriend ? 'friends' : ''} ${isPending ? 'pending' : ''}`}
-                onClick={() => sendFriendRequest(member.rollNumber, member.name)}
-                disabled={isDisabled}
-              >
-                {isFriend ? 'Friends ✓' : isPending ? 'Request Sent' : 'Add Friend'}
-              </button>
+              {!isMe && (
+                <button
+                  className={`member-action-btn ${isFriend ? 'friends' : ''} ${isPending ? 'pending' : ''}`}
+                  onClick={() => sendFriendRequest(member.rollNumber, member.name, member.id)}
+                  disabled={isFriend || isPending}
+                >
+                  {isFriend ? 'Friends ✓' : isPending ? 'Sent' : 'Add'}
+                </button>
+              )}
             </div>
           );
         })}

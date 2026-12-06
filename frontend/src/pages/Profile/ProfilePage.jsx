@@ -1,7 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { validateRollNumber } from '../../utils/helpers';
+import { validateImageFile, uploadAvatar, removeAvatarFromStorage } from '../../utils/storageUpload';
+import Avatar from '../../components/Common/Avatar';
 import PostCard from '../../components/PostCard/PostCard';
+import { CameraIcon, TrashIcon, CheckIcon } from '../../components/Icons/Icons';
 
 export default function ProfilePage() {
   const {
@@ -11,20 +14,39 @@ export default function ProfilePage() {
     joinedCommunities,
     myCommunities,
     posts,
+    showToast,
   } = useApp();
 
   const [name, setName] = useState(currentUser.name || 'Student');
   const [roll, setRoll] = useState(currentUser.rollNumber || '');
+  const [department, setDepartment] = useState(currentUser.department || '');
+  const [yearOfStudy, setYearOfStudy] = useState(currentUser.yearOfStudy || '');
+  const [bio, setBio] = useState(currentUser.bio || '');
   const [isValidRoll, setIsValidRoll] = useState(validateRollNumber(currentUser.rollNumber));
-  const [savedMessage, setSavedMessage] = useState(false);
 
-  React.useEffect(() => {
-    if (currentUser.name) setName(currentUser.name);
-    if (currentUser.rollNumber) {
-      setRoll(currentUser.rollNumber);
-      setIsValidRoll(validateRollNumber(currentUser.rollNumber));
-    }
+  // Profile picture staging & preview
+  const [pendingAvatarFile, setPendingAvatarFile] = useState(null);
+  const [previewUrl, setPreviewUrl] = useState(null);
+  const [avatarProgress, setAvatarProgress] = useState(0);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
+
+  const fileInputRef = useRef(null);
+
+  useEffect(() => {
+    setName(currentUser.name || 'Student');
+    setRoll(currentUser.rollNumber || '');
+    setDepartment(currentUser.department || '');
+    setYearOfStudy(currentUser.yearOfStudy || '');
+    setBio(currentUser.bio || '');
+    setIsValidRoll(validateRollNumber(currentUser.rollNumber));
   }, [currentUser]);
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
 
   const handleRollChange = (val) => {
     const upper = val.toUpperCase();
@@ -32,134 +54,286 @@ export default function ProfilePage() {
     setIsValidRoll(validateRollNumber(upper));
   };
 
-  const handleSave = (e) => {
-    e.preventDefault();
-    if (roll && !isValidRoll) {
-      alert('Please enter a valid roll number (Format: NNNNANANNN)');
+  const handleSelectAvatar = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    const check = validateImageFile(file, 5);
+    if (!check.valid) {
+      showToast(check.error, 'error');
       return;
     }
 
-    updateUserProfile(name, roll);
-    setSavedMessage(true);
-    setTimeout(() => setSavedMessage(false), 2500);
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setPendingAvatarFile(file);
+    setPreviewUrl(URL.createObjectURL(file));
+  };
+
+  const handleCancelAvatarPreview = () => {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setPendingAvatarFile(null);
+    setPreviewUrl(null);
+    setAvatarProgress(0);
+  };
+
+  const handleSaveAvatar = async () => {
+    if (!pendingAvatarFile || !currentUser.id) return;
+    setAvatarBusy(true);
+    setAvatarProgress(10);
+
+    try {
+      const oldAvatarUrl = currentUser.avatarUrl;
+      const { url } = await uploadAvatar(pendingAvatarFile, currentUser.id, setAvatarProgress);
+      const res = await updateUserProfile({ avatarUrl: url });
+      if (!res.success) {
+        throw new Error(res.message || 'Could not save profile picture.');
+      }
+
+      if (oldAvatarUrl && oldAvatarUrl !== url) {
+        removeAvatarFromStorage(oldAvatarUrl, currentUser.id);
+      }
+
+      handleCancelAvatarPreview();
+      showToast('Profile picture updated!', 'success');
+    } catch (err) {
+      showToast(err.message || 'Failed to upload profile picture.', 'error');
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    if (!currentUser.avatarUrl) return;
+    setAvatarBusy(true);
+    try {
+      const oldUrl = currentUser.avatarUrl;
+      const res = await updateUserProfile({ avatarUrl: null });
+      if (!res.success) throw new Error(res.message || 'Could not remove picture.');
+      await removeAvatarFromStorage(oldUrl, currentUser.id);
+      showToast('Profile picture removed.', 'info');
+    } catch (err) {
+      showToast(err.message || 'Failed to remove profile picture.', 'error');
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const handleSaveProfile = async (e) => {
+    e.preventDefault();
+    if (!name.trim()) {
+      showToast('Full name cannot be empty.', 'error');
+      return;
+    }
+    if (roll && !isValidRoll) {
+      showToast('Please enter a valid roll number (Format: NNNNANANNN).', 'error');
+      return;
+    }
+
+    setSavingProfile(true);
+    const res = await updateUserProfile({
+      name: name.trim(),
+      rollNumber: roll,
+      department,
+      yearOfStudy,
+      bio,
+    });
+    setSavingProfile(false);
+
+    if (res.success) {
+      showToast('Profile details saved!', 'success');
+    } else {
+      showToast(res.message || 'Failed to save profile.', 'error');
+    }
   };
 
   const myPosts = posts.filter(
     (p) =>
       p.isOwnPost ||
-      (!p.isAnon && p.authorRoll && p.authorRoll === currentUser.rollNumber) ||
-      (!p.isAnon && p.author === currentUser.name)
+      (!p.isAnon && p.authorRoll && p.authorRoll === currentUser.rollNumber)
   );
 
+  const displayedAvatar = previewUrl || currentUser.avatarUrl;
+
   return (
-    <div className="view-section">
+    <div className="view-section" style={{ maxWidth: 960, margin: '0 auto' }}>
       <h1 className="section-header">My Profile</h1>
+      <p className="page-subtitle">
+        Manage your student identity, profile picture, and campus presence.
+      </p>
 
-      {/* Profile Card */}
-      <div className="card" style={{ display: 'flex', gap: '30px', alignItems: 'center', flexWrap: 'wrap' }}>
-        <div
-          style={{
-            width: '100px',
-            height: '100px',
-            borderRadius: '50%',
-            background: currentUser.avatarColor || 'var(--gradient-1)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontSize: '44px',
-            color: 'white',
-            fontWeight: 'bold',
-            boxShadow: 'var(--shadow)',
-          }}
-        >
-          {currentUser.name ? currentUser.name.charAt(0).toUpperCase() : 'S'}
-        </div>
-
-        <div style={{ flex: 1 }}>
-          <h2 style={{ margin: '0 0 5px 0', fontSize: '26px', color: '#2d3748' }}>
-            {currentUser.name || 'Student'}
-          </h2>
-          <div style={{ fontSize: '14.5px', color: '#64748b', marginBottom: '15px', display: 'flex', gap: '15px', flexWrap: 'wrap', alignItems: 'center' }}>
-            <div>
-              Roll Number:{' '}
-              <span
-                style={{
-                  fontFamily: 'monospace',
-                  background: '#f1f5f9',
-                  padding: '4px 10px',
-                  borderRadius: '6px',
-                  color: '#2d3748',
-                  fontWeight: 600,
-                }}
-              >
-                {currentUser.rollNumber || 'Not set'}
-              </span>
-            </div>
-            {currentUser.email && (
-              <div>
-                Email:{' '}
-                <span
-                  style={{
-                    background: '#EFF6FF',
-                    padding: '4px 10px',
-                    borderRadius: '6px',
-                    color: '#1D4ED8',
-                    fontWeight: 500,
-                    fontSize: '13px',
-                  }}
-                >
-                  {currentUser.email}
-                </span>
-              </div>
-            )}
+      {/* Profile Header & Avatar Upload Card */}
+      <div className="card" style={{ display: 'flex', gap: '28px', alignItems: 'center', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
+          <div style={{ position: 'relative' }}>
+            <Avatar
+              src={displayedAvatar}
+              name={currentUser.name}
+              color={currentUser.avatarColor}
+              size={108}
+              style={{ border: '3px solid var(--border)' }}
+            />
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/gif"
+              hidden
+              onChange={handleSelectAvatar}
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={avatarBusy}
+              title="Choose profile picture"
+              aria-label="Choose profile picture"
+              style={{
+                position: 'absolute',
+                bottom: 0,
+                right: 0,
+                width: 34,
+                height: 34,
+                borderRadius: '50%',
+                background: 'var(--primary)',
+                color: '#FFFFFF',
+                border: '2px solid var(--card)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+              }}
+            >
+              <CameraIcon size={16} />
+            </button>
           </div>
 
-          <div style={{ display: 'flex', gap: '25px', flexWrap: 'wrap' }}>
+          {/* Avatar Preview / Action Controls */}
+          {pendingAvatarFile ? (
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
+              {avatarBusy && (
+                <div className="upload-progress-bar" style={{ width: 140, marginBottom: 0 }}>
+                  <div className="upload-progress-fill" style={{ width: `${avatarProgress}%` }} />
+                </div>
+              )}
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={handleSaveAvatar}
+                  disabled={avatarBusy}
+                >
+                  <CheckIcon size={14} />
+                  <span>{avatarBusy ? 'Saving...' : 'Save Photo'}</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={handleCancelAvatarPreview}
+                  disabled={avatarBusy}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={avatarBusy}
+              >
+                {currentUser.avatarUrl ? 'Change Photo' : 'Upload Photo'}
+              </button>
+              {currentUser.avatarUrl && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={handleRemoveAvatar}
+                  disabled={avatarBusy}
+                  style={{ color: 'var(--danger)' }}
+                >
+                  <TrashIcon size={14} />
+                  <span>Remove</span>
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div style={{ flex: 1, minWidth: 240 }}>
+          <h2 style={{ margin: '0 0 6px 0', fontSize: '24px', color: 'var(--text-primary)' }}>
+            {currentUser.name || 'Student'}
+          </h2>
+
+          <div
+            style={{
+              fontSize: '13.5px',
+              color: 'var(--text-secondary)',
+              marginBottom: '12px',
+              display: 'flex',
+              gap: '10px',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+            }}
+          >
+            <span className="author-roll-badge">{currentUser.rollNumber || 'Roll not set'}</span>
+            {currentUser.email && <span className="tag">{currentUser.email}</span>}
+            {currentUser.department && <span className="tag tag-orange">{currentUser.department}</span>}
+            {currentUser.yearOfStudy && <span className="tag">{currentUser.yearOfStudy}</span>}
+          </div>
+
+          {currentUser.bio && (
+            <p style={{ margin: '0 0 14px 0', fontSize: 14, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+              {currentUser.bio}
+            </p>
+          )}
+
+          <div style={{ display: 'flex', gap: '24px', flexWrap: 'wrap' }}>
             <div>
               <div style={{ fontSize: '20px', fontWeight: 700, color: 'var(--primary)' }}>
                 {friends.length}
               </div>
-              <div style={{ fontSize: '12px', color: '#94a3b8' }}>Friends</div>
+              <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>Friends</div>
             </div>
             <div>
-              <div style={{ fontSize: '20px', fontWeight: 700, color: 'var(--purple)' }}>
+              <div style={{ fontSize: '20px', fontWeight: 700, color: 'var(--primary)' }}>
                 {joinedCommunities.length + myCommunities.length}
               </div>
-              <div style={{ fontSize: '12px', color: '#94a3b8' }}>Communities</div>
+              <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>Communities</div>
             </div>
             <div>
-              <div style={{ fontSize: '20px', fontWeight: 700, color: 'var(--orange)' }}>
+              <div style={{ fontSize: '20px', fontWeight: 700, color: 'var(--primary)' }}>
                 {myPosts.length}
               </div>
-              <div style={{ fontSize: '12px', color: '#94a3b8' }}>Posts Created</div>
+              <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>Posts Created</div>
             </div>
           </div>
         </div>
       </div>
 
-      {/* Edit Form */}
+      {/* Edit Profile Form */}
       <div className="card">
-        <h3 style={{ marginTop: 0, marginBottom: '20px', color: '#2d3748' }}>
+        <h3 style={{ marginTop: 0, marginBottom: '18px', fontSize: '17px', color: 'var(--text-primary)' }}>
           Edit Profile Information
         </h3>
 
-        <form onSubmit={handleSave}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '15px' }}>
+        <form onSubmit={handleSaveProfile}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: '14px' }}>
             <div>
-              <label style={{ display: 'block', marginBottom: '6px', fontWeight: 600, fontSize: '14px' }}>
+              <label style={{ display: 'block', marginBottom: '6px', fontWeight: 600, fontSize: '13px', color: 'var(--text-secondary)' }}>
                 Full Name
               </label>
               <input
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Enter your name..."
+                placeholder="Enter your full name..."
                 required
               />
             </div>
 
             <div>
-              <label style={{ display: 'block', marginBottom: '6px', fontWeight: 600, fontSize: '14px' }}>
+              <label style={{ display: 'block', marginBottom: '6px', fontWeight: 600, fontSize: '13px', color: 'var(--text-secondary)' }}>
                 Institutional Roll Number
               </label>
               <div className={`roll-input-container ${roll ? (isValidRoll ? 'valid' : 'invalid') : ''}`}>
@@ -173,32 +347,65 @@ export default function ProfilePage() {
               </div>
               <div className="roll-format-hint">Format: NNNNANANNN</div>
             </div>
+
+            <div>
+              <label style={{ display: 'block', marginBottom: '6px', fontWeight: 600, fontSize: '13px', color: 'var(--text-secondary)' }}>
+                Department / Branch
+              </label>
+              <input
+                type="text"
+                value={department}
+                onChange={(e) => setDepartment(e.target.value)}
+                placeholder="e.g. Computer Science & Engineering"
+              />
+            </div>
+
+            <div>
+              <label style={{ display: 'block', marginBottom: '6px', fontWeight: 600, fontSize: '13px', color: 'var(--text-secondary)' }}>
+                Year / Semester
+              </label>
+              <input
+                type="text"
+                value={yearOfStudy}
+                onChange={(e) => setYearOfStudy(e.target.value)}
+                placeholder="e.g. 2nd Year"
+              />
+            </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '15px', marginTop: '10px' }}>
-            <button type="submit" className="btn">
-              <span>💾</span> Save Changes
+          <div style={{ marginTop: 6 }}>
+            <label style={{ display: 'block', marginBottom: '6px', fontWeight: 600, fontSize: '13px', color: 'var(--text-secondary)' }}>
+              Bio
+            </label>
+            <textarea
+              rows={3}
+              value={bio}
+              onChange={(e) => setBio(e.target.value)}
+              placeholder="Tell fellow students about your interests, clubs, or skills..."
+              maxLength={400}
+            />
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '8px' }}>
+            <button type="submit" className="btn btn-primary" disabled={savingProfile}>
+              {savingProfile ? 'Saving...' : 'Save Changes'}
             </button>
-            {savedMessage && (
-              <span style={{ color: '#10b981', fontWeight: 600, fontSize: '14px' }}>
-                ✓ Profile saved successfully!
-              </span>
-            )}
           </div>
         </form>
       </div>
 
-      {/* My Posts */}
-      <div style={{ marginTop: '30px' }}>
-        <h2 style={{ fontSize: '22px', color: '#2d3748', marginBottom: '20px' }}>
+      {/* User's Posts */}
+      <div style={{ marginTop: '28px' }}>
+        <h2 style={{ fontSize: '19px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '16px' }}>
           My Posts ({myPosts.length})
         </h2>
 
         {myPosts.length > 0 ? (
           myPosts.map((post) => <PostCard key={post.id} post={post} />)
         ) : (
-          <div className="card" style={{ textAlign: 'center', padding: '30px', color: '#94a3b8' }}>
-            You haven't posted publicly yet.
+          <div className="card empty-state">
+            <div className="empty-state-title">No public posts yet</div>
+            <div className="empty-state-desc">Posts you publish publicly will appear here.</div>
           </div>
         )}
       </div>

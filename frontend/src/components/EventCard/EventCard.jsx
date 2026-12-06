@@ -1,44 +1,53 @@
 import React from 'react';
 import { useApp } from '../../context/AppContext';
+import { CalendarIcon, UsersIcon } from '../Icons/Icons';
 
 export default function EventCard({ event }) {
   const { toggleEventRegistration } = useApp();
 
   return (
-    <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <span
-          className="tag tag-joined"
-          style={{ fontSize: '11px', padding: '6px 12px' }}
-        >
-          {event.category}
-        </span>
-        <span style={{ fontSize: '13px', color: '#64748b', fontWeight: 600 }}>
-          📅 {event.date}
+    <div className="card card-interactive" style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: 0 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+        <span className="tag tag-orange">{event.category}</span>
+        <span style={{ fontSize: '12.5px', color: 'var(--text-secondary)', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+          <CalendarIcon size={14} />
+          <span>{event.date}</span>
         </span>
       </div>
 
-      <h3 style={{ margin: '5px 0', fontSize: '20px', color: '#2d3748' }}>
+      <h3 style={{ margin: '2px 0', fontSize: '18px', fontWeight: 700, color: 'var(--text-primary)' }}>
         {event.title}
       </h3>
 
-      <div style={{ fontSize: '14px', color: '#64748b', display: 'flex', alignItems: 'center', gap: '6px' }}>
-        <span>📍</span> {event.location}
+      <div style={{ fontSize: '13.5px', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+        <span>📍</span>
+        <span>{event.location}</span>
       </div>
 
-      <p style={{ margin: '5px 0 15px 0', color: '#475569', lineHeight: 1.6 }}>
+      <p style={{ margin: '2px 0 8px 0', color: 'var(--text-secondary)', lineHeight: 1.55, fontSize: 13.5 }}>
         {event.description}
       </p>
 
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 'auto', paddingTop: '15px', borderTop: '1px solid #f1f5f9' }}>
-        <span style={{ fontSize: '13px', color: '#64748b' }}>
-          👥 <strong>{event.attendees}</strong> students attending
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          marginTop: 'auto',
+          paddingTop: '14px',
+          borderTop: '1px solid var(--border)',
+        }}
+      >
+        <span style={{ fontSize: '13px', color: 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <UsersIcon size={14} />
+          <span>
+            <strong style={{ color: 'var(--text-primary)' }}>{event.attendees}</strong> attending
+          </span>
         </span>
 
         <button
-          className={`btn ${event.registered ? 'btn-secondary' : 'btn-success'}`}
+          className={`btn btn-sm ${event.registered ? 'btn-secondary' : 'btn-primary'}`}
           onClick={() => toggleEventRegistration(event.id)}
-          style={{ padding: '8px 20px', minWidth: '120px' }}
         >
           {event.registered ? '✓ Registered' : 'RSVP Now'}
         </button>

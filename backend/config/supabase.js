@@ -23,3 +23,23 @@ export const supabase = createClient(
     },
   }
 );
+
+/**
+ * Creates a user-scoped Supabase client using the caller's Bearer JWT
+ * so Supabase Storage / RLS enforces per-user policies without exposing service keys.
+ */
+export function createUserSupabaseClient(accessToken) {
+  return createClient(baseUrl, config.supabaseAnonKey, {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+    },
+    global: accessToken
+      ? {
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+          },
+        }
+      : undefined,
+  });
+}
