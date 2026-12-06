@@ -1,19 +1,12 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '../lib/supabase';
 import {
-  initialJoinedGroups,
-  initialMyGroups,
-  initialGroupChats,
-  initialCommunityMembers,
-  initialDiscoveryPool,
   canteenMenu,
   sampleEvents,
   sampleAnnouncements,
 } from '../data/demoData';
 import {
-  getRandomGradient,
   validateRollNumber,
-  formatTime,
   loadFromStorage,
   saveToStorage,
 } from '../utils/helpers';
@@ -111,8 +104,18 @@ export function AppProvider({ children }) {
     setConversations([]);
     setActiveConversationId(null);
     setMessagesByConv({});
+    setCommunitiesList([]);
+    setDiscoveryPool([]);
+    setJoinedCommunities([]);
+    setMyCommunities([]);
+    setGroupChats({});
+    setCommunityMembers({});
+    setCurrentGroup('');
     localStorage.removeItem('campusConnectFriends');
     localStorage.removeItem('campusConnectFriendRequests');
+    try {
+      sessionStorage.removeItem('campusConnectActiveCommunity');
+    } catch (_) {}
   }, []);
 
   const fetchProfile = useCallback(async (user, accessToken) => {
@@ -1009,16 +1012,33 @@ export function AppProvider({ children }) {
   const totalUnreadDMs = conversations.reduce((sum, c) => sum + (c.unreadCount || 0), 0);
 
   // ----------------------------------------------------
-  // 5. COMMUNITIES STATE (DB-BACKED WITH GRACEFUL FALLBACK)
+  // 5. COMMUNITIES STATE (100% DATABASE-BACKED)
   // ----------------------------------------------------
   const [communitiesList, setCommunitiesList] = useState([]);
-  const [discoveryPool, setDiscoveryPool] = useState(initialDiscoveryPool);
-  const [joinedCommunities, setJoinedCommunities] = useState(initialJoinedGroups);
-  const [myCommunities, setMyCommunities] = useState(initialMyGroups);
-  const [groupChats, setGroupChats] = useState(initialGroupChats);
-  const [communityMembers, setCommunityMembers] = useState(initialCommunityMembers);
-  const [currentGroup, setCurrentGroup] = useState('');
+  const [discoveryPool, setDiscoveryPool] = useState([]);
+  const [joinedCommunities, setJoinedCommunities] = useState([]);
+  const [myCommunities, setMyCommunities] = useState([]);
+  const [groupChats, setGroupChats] = useState({});
+  const [communityMembers, setCommunityMembers] = useState({});
+  const [currentGroup, setCurrentGroupState] = useState(() => {
+    try {
+      return sessionStorage.getItem('campusConnectActiveCommunity') || '';
+    } catch {
+      return '';
+    }
+  });
   const [commNotificationCount, setCommNotificationCount] = useState(0);
+
+  const setCurrentGroup = useCallback((groupName) => {
+    setCurrentGroupState(groupName || '');
+    try {
+      if (groupName) {
+        sessionStorage.setItem('campusConnectActiveCommunity', groupName);
+      } else {
+        sessionStorage.removeItem('campusConnectActiveCommunity');
+      }
+    } catch (_) {}
+  }, []);
 
   const fetchCommunities = useCallback(async () => {
     try {
@@ -1026,13 +1046,27 @@ export function AppProvider({ children }) {
       const headers = token ? { Authorization: `Bearer ${token}` } : {};
       const res = await fetch(`${API_URL}/communities`, { headers });
       const data = await res.json();
-      if (data.success && Array.isArray(data.data) && data.data.length > 0) {
+      if (data.success && Array.isArray(data.data)) {
         setCommunitiesList(data.data);
         setDiscoveryPool(data.data.map((c) => c.name));
-        setJoinedCommunities(data.data.filter((c) => c.isJoined && !c.isOwner).map((c) => c.name));
-        setMyCommunities(data.data.filter((c) => c.isOwner).map((c) => c.name));
+        const joined = data.data.filter((c) => c.isJoined && !c.isOwner).map((c) => c.name);
+        const owned = data.data.filter((c) => c.isOwner).map((c) => c.name);
+        setJoinedCommunities(joined);
+        setMyCommunities(owned);
+
+        setCurrentGroupState((prev) => {
+          if (prev && (joined.includes(prev) || owned.includes(prev))) {
+            return prev;
+          }
+          try {
+            sessionStorage.removeItem('campusConnectActiveCommunity');
+          } catch (_) {}
+          return '';
+        });
       }
-    } catch (_) {}
+    } catch (err) {
+      console.warn('Could not load communities:', err.message);
+    }
   }, [session]);
 
   useEffect(() => {
@@ -1040,7 +1074,7 @@ export function AppProvider({ children }) {
   }, [fetchCommunities]);
 
   const fetchCommunityDetails = useCallback(
-    async (groupName) => {
+    async (groupName, { silent = false } = {}) => {
       const token = session?.access_token;
       if (!token || !groupName) return;
       try {
@@ -1054,22 +1088,30 @@ export function AppProvider({ children }) {
         ]);
         const msgData = await msgRes.json();
         const memData = await memRes.json();
-        if (msgData.success && Array.isArray(msgData.data)) {
+
+        if (msgRes.ok && msgData.success && Array.isArray(msgData.data)) {
           setGroupChats((prev) => ({ ...prev, [groupName]: msgData.data }));
+        } else if (!silent && msgData?.message) {
+          showToast(msgData.message, 'error');
         }
-        if (memData.success && Array.isArray(memData.data)) {
+
+        if (memRes.ok && memData.success && Array.isArray(memData.data)) {
           setCommunityMembers((prev) => ({ ...prev, [groupName]: memData.data }));
         }
-      } catch (_) {}
+      } catch (err) {
+        if (!silent) {
+          showToast('Failed to load community messages.', 'error');
+        }
+      }
     },
-    [session]
+    [session, showToast]
   );
 
   useEffect(() => {
-    if (currentGroup) {
+    if (currentGroup && session?.access_token) {
       fetchCommunityDetails(currentGroup);
     }
-  }, [currentGroup, fetchCommunityDetails]);
+  }, [currentGroup, session, fetchCommunityDetails]);
 
   const createNewGroup = async (name) => {
     const trimmed = name.trim();
@@ -1101,74 +1143,107 @@ export function AppProvider({ children }) {
 
   const joinGroup = async (name) => {
     const token = session?.access_token;
-    if (token) {
-      try {
-        await fetch(`${API_URL}/communities/${encodeURIComponent(name)}/join`, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        await fetchCommunities();
-      } catch (_) {}
+    if (!token) {
+      showToast('Please sign in to join a community.', 'error');
+      return;
     }
-    setCurrentGroup(name);
+    try {
+      const res = await fetch(`${API_URL}/communities/${encodeURIComponent(name)}/join`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        showToast(data.message || 'Could not join community.', 'error');
+        return;
+      }
+      await fetchCommunities();
+      setCurrentGroup(name);
+    } catch (_) {
+      showToast('Failed to join community.', 'error');
+    }
   };
 
   const leaveGroup = async (name) => {
     const token = session?.access_token;
-    if (token) {
-      try {
-        await fetch(`${API_URL}/communities/${encodeURIComponent(name)}/leave`, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        await fetchCommunities();
-      } catch (_) {}
+    if (!token) return;
+    try {
+      const res = await fetch(`${API_URL}/communities/${encodeURIComponent(name)}/leave`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        showToast(data.message || 'Could not leave community.', 'error');
+        return;
+      }
+      if (currentGroup === name) setCurrentGroup('');
+      await fetchCommunities();
+    } catch (_) {
+      showToast('Failed to leave community.', 'error');
     }
-    if (currentGroup === name) setCurrentGroup('');
   };
 
   const deleteGroup = async (name) => {
     if (!window.confirm(`Delete "${name}" permanently? All group chats will be lost.`)) return;
     const token = session?.access_token;
-    if (token) {
-      try {
-        await fetch(`${API_URL}/communities/${encodeURIComponent(name)}`, {
-          method: 'DELETE',
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        await fetchCommunities();
-      } catch (_) {}
+    if (!token) return;
+    try {
+      const res = await fetch(`${API_URL}/communities/${encodeURIComponent(name)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        showToast(data.message || 'Could not delete community.', 'error');
+        return;
+      }
+      if (currentGroup === name) setCurrentGroup('');
+      await fetchCommunities();
+      showToast(`Deleted "${name}".`, 'info');
+    } catch (_) {
+      showToast('Failed to delete community.', 'error');
     }
-    if (currentGroup === name) setCurrentGroup('');
   };
 
   const sendGroupMessage = async (groupName, messageText) => {
-    if (!messageText.trim() || !groupName) return;
+    const trimmed = (messageText || '').trim();
+    if (!trimmed || !groupName) {
+      return { ok: false, error: 'Message text is required.' };
+    }
     const token = session?.access_token;
-    if (!token) return;
+    if (!token) {
+      const msg = 'Please sign in to send messages.';
+      showToast(msg, 'error');
+      return { ok: false, error: msg };
+    }
 
     try {
       const res = await fetch(`${API_URL}/communities/${encodeURIComponent(groupName)}/messages`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ msg: messageText.trim() }),
+        body: JSON.stringify({ msg: trimmed }),
       });
       const data = await res.json();
-      if (data.success && data.data) {
-        setGroupChats((prev) => ({
-          ...prev,
-          [groupName]: [...(prev[groupName] || []), data.data],
-        }));
+      if (!res.ok || !data.success || !data.data) {
+        const errMsg = data.message || 'Failed to send community message.';
+        showToast(errMsg, 'error');
+        return { ok: false, error: errMsg };
       }
-    } catch (_) {
-      const time = formatTime();
-      setGroupChats((prev) => ({
-        ...prev,
-        [groupName]: [
-          ...(prev[groupName] || []),
-          { msg: messageText.trim(), time, sender: currentUser.name, senderAvatarUrl: currentUser.avatarUrl },
-        ],
-      }));
+
+      setGroupChats((prev) => {
+        const existing = prev[groupName] || [];
+        if (existing.some((m) => m.id && m.id === data.data.id)) return prev;
+        return {
+          ...prev,
+          [groupName]: [...existing, data.data],
+        };
+      });
+      return { ok: true, data: data.data };
+    } catch (err) {
+      const errMsg = err?.message || 'Network error while sending message.';
+      showToast(errMsg, 'error');
+      return { ok: false, error: errMsg };
     }
   };
 
@@ -1548,6 +1623,7 @@ export function AppProvider({ children }) {
         leaveGroup,
         deleteGroup,
         sendGroupMessage,
+        fetchCommunityDetails,
         // DMs
         conversations,
         activeConversationId,

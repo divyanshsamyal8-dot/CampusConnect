@@ -75,7 +75,9 @@ export default function CommunitySidebar() {
         ))}
         {availableDiscovery.length === 0 && (
           <div style={{ fontSize: '12.5px', color: 'var(--text-muted)', padding: '6px 8px' }}>
-            You&apos;ve joined all available communities!
+            {discoveryPool.length === 0
+              ? 'No communities created yet. Create one above!'
+              : "You've joined all available communities!"}
           </div>
         )}
       </div>

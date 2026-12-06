@@ -12,9 +12,12 @@ export default function CommunityChat({ groupName }) {
     leaveGroup,
     deleteGroup,
     sendGroupMessage,
+    fetchCommunityDetails,
   } = useApp();
 
   const [messageInput, setMessageInput] = useState('');
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState('');
   const [showMembers, setShowMembers] = useState(false);
   const messagesEndRef = useRef(null);
 
@@ -22,17 +25,38 @@ export default function CommunityChat({ groupName }) {
   const messages = groupChats[groupName] || [];
 
   useEffect(() => {
+    setSendError('');
+  }, [groupName]);
+
+  useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length, groupName]);
 
-  const handleSend = () => {
-    if (!messageInput.trim()) return;
-    sendGroupMessage(groupName, messageInput);
-    setMessageInput('');
+  useEffect(() => {
+    if (!groupName || !fetchCommunityDetails) return;
+    const timer = setInterval(() => {
+      fetchCommunityDetails(groupName, { silent: true });
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [groupName, fetchCommunityDetails]);
+
+  const handleSend = async () => {
+    if (!messageInput.trim() || sending) return;
+    setSending(true);
+    setSendError('');
+
+    const result = await sendGroupMessage(groupName, messageInput);
+    setSending(false);
+
+    if (result?.ok) {
+      setMessageInput('');
+    } else {
+      setSendError(result?.error || 'Could not send message. Please try again.');
+    }
   };
 
   const handleKeyDown = (e) => {
-    if (e.key === 'Enter') {
+    if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       handleSend();
     }
@@ -113,7 +137,7 @@ export default function CommunityChat({ groupName }) {
           const isMe = m.senderId
             ? m.senderId === currentUser.id
             : m.sender === currentUser.name;
-          const isSystem = m.sender === 'System';
+          const isSystem = !m.senderId && m.sender === 'System';
 
           if (isSystem) {
             return (
@@ -155,6 +179,20 @@ export default function CommunityChat({ groupName }) {
 
       {showMembers && <CommunityMembers groupName={groupName} />}
 
+      {sendError && (
+        <div
+          style={{
+            padding: '8px 18px',
+            background: 'var(--danger-soft)',
+            color: 'var(--danger)',
+            fontSize: '12.5px',
+            borderTop: '1px solid var(--border)',
+          }}
+        >
+          {sendError}
+        </div>
+      )}
+
       <div
         style={{
           padding: '14px 18px',
@@ -171,11 +209,16 @@ export default function CommunityChat({ groupName }) {
           onChange={(e) => setMessageInput(e.target.value)}
           onKeyDown={handleKeyDown}
           placeholder={`Message #${groupName}...`}
+          disabled={sending}
           style={{ margin: 0, flex: 1 }}
         />
-        <button className="btn btn-primary" onClick={handleSend}>
+        <button
+          className="btn btn-primary"
+          onClick={handleSend}
+          disabled={sending || !messageInput.trim()}
+        >
           <SendIcon size={15} />
-          <span>Send</span>
+          <span>{sending ? 'Sending...' : 'Send'}</span>
         </button>
       </div>
     </div>

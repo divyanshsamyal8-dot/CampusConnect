@@ -1,4 +1,5 @@
 import { pool } from '../config/db.js';
+import { ensureProfile } from '../middleware/authMiddleware.js';
 
 export const getCommunities = async (req, res) => {
   try {
@@ -67,7 +68,7 @@ export const createCommunity = async (req, res) => {
       await client.query(
         `INSERT INTO public.community_members (community_id, user_id, role)
          VALUES ($1, $2, 'owner')
-         ON CONFLICT DO NOTHING`,
+         ON CONFLICT (community_id, user_id) DO NOTHING`,
         [comm.id, userId]
       );
 
@@ -164,9 +165,20 @@ export const deleteCommunity = async (req, res) => {
 export const getCommunityMembers = async (req, res) => {
   try {
     const { name } = req.params;
+    const userId = req.user.id;
+
     const commRes = await pool.query('SELECT id FROM public.communities WHERE name = $1', [name]);
     if (commRes.rows.length === 0) {
       return res.status(404).json({ success: false, message: 'Community not found' });
+    }
+    const commId = commRes.rows[0].id;
+
+    const memberCheck = await pool.query(
+      'SELECT 1 FROM public.community_members WHERE community_id = $1 AND user_id = $2',
+      [commId, userId]
+    );
+    if (memberCheck.rows.length === 0) {
+      return res.status(403).json({ success: false, message: 'Join this community to view its members.' });
     }
 
     const membersRes = await pool.query(
@@ -181,7 +193,7 @@ export const getCommunityMembers = async (req, res) => {
        JOIN public.profiles p ON p.id = cm.user_id
        WHERE cm.community_id = $1
        ORDER BY cm.role DESC, p.full_name ASC`,
-      [commRes.rows[0].id]
+      [commId]
     );
 
     res.json({ success: true, data: membersRes.rows });
@@ -194,25 +206,36 @@ export const getCommunityMembers = async (req, res) => {
 export const getCommunityMessages = async (req, res) => {
   try {
     const { name } = req.params;
+    const userId = req.user.id;
+
     const commRes = await pool.query('SELECT id FROM public.communities WHERE name = $1', [name]);
     if (commRes.rows.length === 0) {
       return res.status(404).json({ success: false, message: 'Community not found' });
+    }
+    const commId = commRes.rows[0].id;
+
+    const memberCheck = await pool.query(
+      'SELECT 1 FROM public.community_members WHERE community_id = $1 AND user_id = $2',
+      [commId, userId]
+    );
+    if (memberCheck.rows.length === 0) {
+      return res.status(403).json({ success: false, message: 'Join this community to view messages.' });
     }
 
     const msgRes = await pool.query(
       `SELECT 
          cm.id,
-         cm.sender_id AS "senderId",
-         COALESCE(p.full_name, cm.sender_name) AS sender,
+         COALESCE(cm.sender_id, cm.user_id) AS "senderId",
+         COALESCE(p.full_name, cm.sender_name, 'Student') AS sender,
          COALESCE(p.roll_number, '') AS "senderRoll",
          p.avatar_url AS "senderAvatarUrl",
          cm.content AS msg,
          cm.created_at AS "createdAt"
        FROM public.community_messages cm
-       LEFT JOIN public.profiles p ON p.id = cm.sender_id
+       LEFT JOIN public.profiles p ON p.id = COALESCE(cm.sender_id, cm.user_id)
        WHERE cm.community_id = $1
        ORDER BY cm.created_at ASC`,
-      [commRes.rows[0].id]
+      [commId]
     );
 
     const formatted = msgRes.rows.map((r) => ({
@@ -232,7 +255,8 @@ export const sendCommunityMessage = async (req, res) => {
     const { name } = req.params;
     const { msg } = req.body;
     const userId = req.user.id;
-    const senderName = req.profile?.full_name || 'Student';
+    const profile = req.profile || (await ensureProfile(req.user));
+    const senderName = profile?.full_name || 'Student';
 
     if (!msg || !msg.trim()) {
       return res.status(400).json({ success: false, message: 'Message text is required' });
@@ -244,17 +268,23 @@ export const sendCommunityMessage = async (req, res) => {
     }
 
     const commId = commRes.rows[0].id;
-    // Ensure membership on message
-    await pool.query(
-      `INSERT INTO public.community_members (community_id, user_id, role)
-       VALUES ($1, $2, 'member') ON CONFLICT DO NOTHING`,
+
+    // Enforce existing community membership strictly
+    const memberCheck = await pool.query(
+      'SELECT 1 FROM public.community_members WHERE community_id = $1 AND user_id = $2',
       [commId, userId]
     );
+    if (memberCheck.rows.length === 0) {
+      return res.status(403).json({
+        success: false,
+        message: 'You must join this community before sending messages.',
+      });
+    }
 
     const inserted = await pool.query(
-      `INSERT INTO public.community_messages (community_id, sender_id, sender_name, content)
-       VALUES ($1, $2, $3, $4)
-       RETURNING id, sender_id AS "senderId", sender_name AS sender, content AS msg, created_at AS "createdAt"`,
+      `INSERT INTO public.community_messages (community_id, user_id, sender_id, sender_name, content)
+       VALUES ($1, $2, $2, $3, $4)
+       RETURNING id, COALESCE(sender_id, user_id) AS "senderId", sender_name AS sender, content AS msg, created_at AS "createdAt"`,
       [commId, userId, senderName, msg.trim()]
     );
 
@@ -263,8 +293,8 @@ export const sendCommunityMessage = async (req, res) => {
       success: true,
       data: {
         ...row,
-        senderRoll: req.profile?.roll_number || '',
-        senderAvatarUrl: req.profile?.avatar_url || null,
+        senderRoll: profile?.roll_number || '',
+        senderAvatarUrl: profile?.avatar_url || null,
         time: new Date(row.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       },
     });
