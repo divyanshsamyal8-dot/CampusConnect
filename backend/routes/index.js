@@ -9,6 +9,7 @@ import authRoutes from './authRoutes.js';
 import adminRoutes from './adminRoutes.js';
 import eventRoutes from './eventRoutes.js';
 import announcementRoutes from './announcementRoutes.js';
+import notificationRoutes from './notificationRoutes.js';
 
 const router = Router();
 
@@ -31,5 +32,6 @@ router.use('/messages', messageRoutes);
 router.use('/friends', friendRoutes);
 router.use('/canteen', canteenRoutes);
 router.use('/support', supportRoutes);
+router.use('/notifications', notificationRoutes);
 
 export default router;

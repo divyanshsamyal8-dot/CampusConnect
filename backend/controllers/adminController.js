@@ -1,6 +1,6 @@
 import { pool } from '../config/db.js';
-import { sendOrderConfirmedEmail } from '../services/emailService.js';
 import { isValidUuid } from './canteenController.js';
+import { createNotificationTx } from './notificationController.js';
 
 /**
  * Overview telemetry & metrics
@@ -337,10 +337,11 @@ const formatAdminOrder = (row, itemRows = []) => ({
   paymentRequestedAt: row.payment_requested_at || null,
   paymentVerifiedAt: row.payment_verified_at || null,
   paymentVerifiedBy: row.payment_verified_by || null,
+  paymentVerifiedByName: row.verified_by_name || null,
   paymentRejectedAt: row.payment_rejected_at || null,
   paymentRejectedBy: row.payment_rejected_by || null,
+  paymentRejectedByName: row.rejected_by_name || null,
   rejectionReason: row.rejection_reason || null,
-  adminEmailNotifiedAt: row.admin_email_notified_at || null,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
   items: itemRows.map((item) => ({
@@ -355,9 +356,15 @@ const formatAdminOrder = (row, itemRows = []) => ({
 
 const fetchAdminOrderWithItems = async (dbClient, orderId) => {
   const orderRes = await dbClient.query(
-    `SELECT o.*, p.full_name AS student_name, p.roll_number AS roll_number
+    `SELECT o.*,
+            p.full_name AS student_name,
+            p.roll_number AS roll_number,
+            pv.full_name AS verified_by_name,
+            pr.full_name AS rejected_by_name
      FROM public.orders o
      LEFT JOIN public.profiles p ON o.user_id = p.id
+     LEFT JOIN public.profiles pv ON o.payment_verified_by = pv.id
+     LEFT JOIN public.profiles pr ON o.payment_rejected_by = pr.id
      WHERE o.id = $1
      LIMIT 1`,
     [orderId]
@@ -377,15 +384,23 @@ export const getAdminOrders = async (req, res) => {
     const params = [];
     let whereClause = '';
 
-    if (status && status !== 'all') {
+    if (status === 'confirmed_preparing') {
+      whereClause = "WHERE o.status IN ('confirmed', 'preparing')";
+    } else if (status && status !== 'all') {
       whereClause = 'WHERE o.status = $1';
       params.push(status);
     }
 
     const ordersRes = await pool.query(
-      `SELECT o.*, p.full_name AS student_name, p.roll_number AS roll_number
+      `SELECT o.*,
+              p.full_name AS student_name,
+              p.roll_number AS roll_number,
+              pv.full_name AS verified_by_name,
+              pr.full_name AS rejected_by_name
        FROM public.orders o
        LEFT JOIN public.profiles p ON o.user_id = p.id
+       LEFT JOIN public.profiles pv ON o.payment_verified_by = pv.id
+       LEFT JOIN public.profiles pr ON o.payment_rejected_by = pr.id
        ${whereClause}
        ORDER BY
          CASE WHEN o.status = 'payment_verification_pending' THEN 0 ELSE 1 END,
@@ -413,15 +428,33 @@ export const getAdminOrders = async (req, res) => {
 
     const countsRes = await pool.query(`
       SELECT
+        COUNT(*) FILTER (WHERE status = 'pending_payment')::int AS awaiting_payment,
+        COUNT(*) FILTER (WHERE status = 'payment_verification_pending')::int AS awaiting_verification,
         COUNT(*) FILTER (WHERE status = 'payment_verification_pending')::int AS pending_verification,
+        COUNT(*) FILTER (WHERE status IN ('confirmed', 'preparing'))::int AS confirmed_preparing,
         COUNT(*) FILTER (WHERE status IN ('confirmed', 'preparing', 'ready'))::int AS active_kitchen,
+        COUNT(*) FILTER (WHERE status = 'ready')::int AS ready,
+        COUNT(*) FILTER (WHERE status = 'completed')::int AS completed,
+        COUNT(*) FILTER (WHERE status = 'rejected')::int AS rejected,
+        COUNT(*) FILTER (WHERE status = 'cancelled')::int AS cancelled,
         COUNT(*)::int AS total_orders
       FROM public.orders
     `);
 
     res.json({
       success: true,
-      summary: countsRes.rows[0] || { pending_verification: 0, active_kitchen: 0, total_orders: 0 },
+      summary: countsRes.rows[0] || {
+        awaiting_payment: 0,
+        awaiting_verification: 0,
+        pending_verification: 0,
+        confirmed_preparing: 0,
+        active_kitchen: 0,
+        ready: 0,
+        completed: 0,
+        rejected: 0,
+        cancelled: 0,
+        total_orders: 0,
+      },
       data: ordersRes.rows.map((row) => formatAdminOrder(row, itemsByOrder.get(row.id) || [])),
     });
   } catch (err) {
@@ -438,8 +471,6 @@ export const confirmOrderPayment = async (req, res) => {
 
   const adminId = req.user.id;
   const client = await pool.connect();
-  let committedOrder = null;
-  let shouldNotifyAdminEmail = false;
 
   try {
     await client.query('BEGIN');
@@ -479,10 +510,31 @@ export const confirmOrderPayment = async (req, res) => {
       [id, adminId]
     );
 
-    shouldNotifyAdminEmail = !orderRow.admin_email_notified_at;
-    committedOrder = await fetchAdminOrderWithItems(client, id);
+    const committedOrder = await fetchAdminOrderWithItems(client, id);
+    const totalFormatted = Number(committedOrder.totalAmount || 0).toFixed(2);
+
+    const notification = await createNotificationTx(client, {
+      userId: committedOrder.userId,
+      orderId: committedOrder.id,
+      type: 'canteen_payment_verified',
+      title: `Payment Verified · Order ${committedOrder.orderCode}`,
+      message: `Your payment of ₹${totalFormatted} for order ${committedOrder.orderCode} has been verified. Your order is now being processed.`,
+      metadata: {
+        orderCode: committedOrder.orderCode,
+        amount: totalFormatted,
+        status: 'confirmed',
+      },
+      dedupeKey: `order:${committedOrder.id}:verified`,
+    });
 
     await client.query('COMMIT');
+
+    return res.json({
+      success: true,
+      message: `Payment verified and order ${committedOrder.orderCode} moved to kitchen workflow.`,
+      notification,
+      data: committedOrder,
+    });
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
     console.error('Error confirming order payment:', err.message);
@@ -490,38 +542,6 @@ export const confirmOrderPayment = async (req, res) => {
   } finally {
     client.release();
   }
-
-  // Send single admin email notification after transaction commits successfully
-  let emailNotification = { sent: false, skipped: true, reason: 'Already notified' };
-  if (shouldNotifyAdminEmail && committedOrder) {
-    emailNotification = await sendOrderConfirmedEmail({
-      orderCode: committedOrder.orderCode,
-      orderNumber: committedOrder.orderNumber,
-      studentName: committedOrder.studentName,
-      rollNumber: committedOrder.rollNumber,
-      items: committedOrder.items,
-      totalAmount: committedOrder.totalAmount,
-      createdAt: committedOrder.createdAt,
-      verifiedAt: committedOrder.paymentVerifiedAt,
-    });
-
-    if (emailNotification?.sent) {
-      await pool
-        .query(
-          'UPDATE public.orders SET admin_email_notified_at = NOW() WHERE id = $1 AND admin_email_notified_at IS NULL',
-          [id]
-        )
-        .catch((err) => console.error('Failed to stamp admin_email_notified_at:', err.message));
-      committedOrder.adminEmailNotifiedAt = new Date().toISOString();
-    }
-  }
-
-  return res.json({
-    success: true,
-    message: `Payment verified and order ${committedOrder.orderCode} confirmed.`,
-    emailNotification,
-    data: committedOrder,
-  });
 };
 
 export const rejectOrderPayment = async (req, res) => {
@@ -531,10 +551,13 @@ export const rejectOrderPayment = async (req, res) => {
   }
 
   const adminId = req.user.id;
-  const reason =
-    typeof req.body?.reason === 'string' && req.body.reason.trim()
-      ? req.body.reason.trim().slice(0, 300)
-      : 'UPI payment could not be verified by the canteen.';
+  const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 300) : '';
+  if (!reason) {
+    return res.status(400).json({
+      success: false,
+      message: 'Please provide a rejection reason so the student knows why payment could not be verified.',
+    });
+  }
 
   const client = await pool.connect();
   try {
@@ -555,7 +578,10 @@ export const rejectOrderPayment = async (req, res) => {
       });
     }
 
-    if (orderRow.payment_status === 'verified' || ['confirmed', 'preparing', 'ready', 'completed'].includes(orderRow.status)) {
+    if (
+      orderRow.payment_status === 'verified' ||
+      ['confirmed', 'preparing', 'ready', 'completed'].includes(orderRow.status)
+    ) {
       await client.query('ROLLBACK');
       return res.status(400).json({
         success: false,
@@ -584,11 +610,27 @@ export const rejectOrderPayment = async (req, res) => {
     );
 
     const updatedOrder = await fetchAdminOrderWithItems(client, id);
+
+    const notification = await createNotificationTx(client, {
+      userId: updatedOrder.userId,
+      orderId: updatedOrder.id,
+      type: 'canteen_payment_rejected',
+      title: `Payment Not Verified · Order ${updatedOrder.orderCode}`,
+      message: `Your payment for order ${updatedOrder.orderCode} was not verified. Reason: ${reason}`,
+      metadata: {
+        orderCode: updatedOrder.orderCode,
+        reason,
+        status: 'rejected',
+      },
+      dedupeKey: `order:${updatedOrder.id}:rejected`,
+    });
+
     await client.query('COMMIT');
 
     return res.json({
       success: true,
       message: `Payment rejected for order ${updatedOrder.orderCode}.`,
+      notification,
       data: updatedOrder,
     });
   } catch (err) {
@@ -606,6 +648,25 @@ const ALLOWED_LIFECYCLE_TRANSITIONS = {
   confirmed: ['preparing', 'ready', 'completed', 'cancelled'],
   preparing: ['ready', 'completed', 'cancelled'],
   ready: ['completed', 'cancelled'],
+};
+
+const STATUS_NOTIFICATION_COPY = {
+  preparing: (code) => ({
+    title: `Order ${code} is Being Prepared`,
+    message: `The canteen kitchen has started preparing your order ${code}.`,
+  }),
+  ready: (code) => ({
+    title: `Order ${code} Ready for Pickup`,
+    message: `Your canteen order ${code} is ready! Please pick it up at the counter.`,
+  }),
+  completed: (code) => ({
+    title: `Order ${code} Completed`,
+    message: `Your canteen order ${code} has been marked completed. Enjoy your meal!`,
+  }),
+  cancelled: (code) => ({
+    title: `Order ${code} Cancelled`,
+    message: `Your canteen order ${code} has been cancelled by the canteen admin.`,
+  }),
 };
 
 export const updateOrderStatus = async (req, res) => {
@@ -649,11 +710,31 @@ export const updateOrderStatus = async (req, res) => {
 
     await client.query('UPDATE public.orders SET status = $2, updated_at = NOW() WHERE id = $1', [id, nextStatus]);
     const updatedOrder = await fetchAdminOrderWithItems(client, id);
+
+    const copyFn = STATUS_NOTIFICATION_COPY[nextStatus];
+    let notification = null;
+    if (copyFn) {
+      const copy = copyFn(updatedOrder.orderCode);
+      notification = await createNotificationTx(client, {
+        userId: updatedOrder.userId,
+        orderId: updatedOrder.id,
+        type: 'canteen_order_status',
+        title: copy.title,
+        message: copy.message,
+        metadata: {
+          orderCode: updatedOrder.orderCode,
+          status: nextStatus,
+        },
+        dedupeKey: `order:${updatedOrder.id}:status:${nextStatus}`,
+      });
+    }
+
     await client.query('COMMIT');
 
     return res.json({
       success: true,
       message: `Order ${updatedOrder.orderCode} updated to ${nextStatus}`,
+      notification,
       data: updatedOrder,
     });
   } catch (err) {

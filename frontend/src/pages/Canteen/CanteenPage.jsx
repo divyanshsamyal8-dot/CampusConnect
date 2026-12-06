@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 
 const ORDER_STATUS_LABELS = {
@@ -30,12 +30,15 @@ const formatCategoryLabel = (cat) =>
 
 export default function CanteenPage() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const {
     menu,
     menuLoading,
     cart,
     myOrders,
     ordersLoading,
+    notifications,
+    unreadNotificationsCount,
     selectedCategory,
     setSelectedCategory,
     addToCart,
@@ -45,9 +48,11 @@ export default function CanteenPage() {
     fetchMenu,
     fetchMyOrders,
     cancelCanteenOrder,
+    markNotificationRead,
+    markAllNotificationsRead,
   } = useApp();
 
-  const [viewMode, setViewMode] = useState('menu');
+  const [viewMode, setViewMode] = useState(() => (searchParams.get('tab') === 'orders' ? 'orders' : 'menu'));
   const [submittingOrder, setSubmittingOrder] = useState(false);
   const [orderNonce, setOrderNonce] = useState(() => `cc-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`);
 
@@ -55,6 +60,23 @@ export default function CanteenPage() {
   useEffect(() => {
     fetchMenu();
   }, [fetchMenu]);
+
+  // Sync tab query param when navigating via notification link
+  useEffect(() => {
+    if (searchParams.get('tab') === 'orders') {
+      setViewMode('orders');
+      fetchMyOrders();
+    }
+  }, [searchParams, fetchMyOrders]);
+
+  // Live auto-refresh for My Orders without page reload
+  useEffect(() => {
+    if (viewMode !== 'orders') return undefined;
+    const timer = setInterval(() => {
+      fetchMyOrders();
+    }, 8000);
+    return () => clearInterval(timer);
+  }, [viewMode, fetchMyOrders]);
 
   const categories = useMemo(() => {
     const seen = new Set();
@@ -107,7 +129,10 @@ export default function CanteenPage() {
   const handleSwitchTab = (mode) => {
     setViewMode(mode);
     if (mode === 'orders') {
+      setSearchParams({ tab: 'orders' });
       fetchMyOrders();
+    } else {
+      setSearchParams({});
     }
   };
 
@@ -321,6 +346,56 @@ export default function CanteenPage() {
         </div>
       ) : (
         <div>
+          {unreadNotificationsCount > 0 && (
+            <div className="card" style={{ padding: '14px 16px', marginBottom: 16, borderLeft: '4px solid var(--primary)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, gap: 8 }}>
+                <strong style={{ fontSize: 14 }}>Recent Order Notifications ({unreadNotificationsCount} unread)</strong>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ padding: '4px 10px', fontSize: 12 }}
+                  onClick={markAllNotificationsRead}
+                >
+                  Mark all read
+                </button>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {notifications
+                  .filter((n) => !n.isRead)
+                  .slice(0, 5)
+                  .map((notif) => (
+                    <div
+                      key={notif.id}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 10,
+                        padding: '8px 10px',
+                        borderRadius: 8,
+                        background: 'var(--surface-muted)',
+                        fontSize: 13,
+                      }}
+                    >
+                      <div>
+                        <strong>{notif.title}</strong> — {notif.message}
+                      </div>
+                      {notif.orderId && (
+                        <Link
+                          to={`/canteen/pay/${notif.orderId}`}
+                          className="btn btn-secondary"
+                          style={{ padding: '4px 10px', fontSize: 12, textDecoration: 'none' }}
+                          onClick={() => markNotificationRead(notif.id)}
+                        >
+                          View
+                        </Link>
+                      )}
+                    </div>
+                  ))}
+              </div>
+            </div>
+          )}
+
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, gap: 10, flexWrap: 'wrap' }}>
             <div style={{ fontSize: 14, color: 'var(--text-secondary)' }}>
               Track UPI payment verification and pickup status for your canteen orders.

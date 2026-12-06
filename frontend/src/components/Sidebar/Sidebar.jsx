@@ -25,6 +25,7 @@ export default function Sidebar({ mobileOpen, onCloseMobile, collapsed }) {
     isAdmin,
     pendingRequestsCount,
     totalUnreadDMs,
+    unreadNotificationsCount,
   } = useApp();
 
   const location = useLocation();
@@ -148,6 +149,7 @@ export default function Sidebar({ mobileOpen, onCloseMobile, collapsed }) {
           >
             <UtensilsIcon size={18} className="sidebar-icon" />
             <span className="sidebar-label">Canteen</span>
+            <NotificationBadge count={unreadNotificationsCount} />
           </NavLink>
 
           <NavLink

@@ -35,12 +35,24 @@ export default function AdminPage() {
 
   // Canteen orders & UPI verification state
   const [orders, setOrders] = useState([]);
-  const [ordersSummary, setOrdersSummary] = useState({ pending_verification: 0, active_kitchen: 0, total_orders: 0 });
+  const [ordersSummary, setOrdersSummary] = useState({
+    awaiting_payment: 0,
+    awaiting_verification: 0,
+    pending_verification: 0,
+    confirmed_preparing: 0,
+    active_kitchen: 0,
+    ready: 0,
+    completed: 0,
+    rejected: 0,
+    cancelled: 0,
+    total_orders: 0,
+  });
   const [ordersFilter, setOrdersFilter] = useState('all');
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [processingOrderId, setProcessingOrderId] = useState(null);
   const [rejectingOrderId, setRejectingOrderId] = useState(null);
   const [rejectReason, setRejectReason] = useState('');
+  const [selectedOrder, setSelectedOrder] = useState(null);
 
   // Canteen form state
   const [canteenForm, setCanteenForm] = useState({
@@ -84,19 +96,21 @@ export default function AdminPage() {
     setTimeout(() => setAlertMsg({ text: '', type: '' }), 4000);
   };
 
-  const loadAdminOrders = async (statusFilter = ordersFilter) => {
-    setOrdersLoading(true);
+  const loadAdminOrders = async (statusFilter = ordersFilter, silent = false) => {
+    if (!silent) setOrdersLoading(true);
     const res = await adminGetOrders(statusFilter);
-    setOrdersLoading(false);
+    if (!silent) setOrdersLoading(false);
     if (res?.success) {
-      setOrders(res.data || []);
+      const nextOrders = res.data || [];
+      setOrders(nextOrders);
       if (res.summary) setOrdersSummary(res.summary);
-    } else if (res?.message) {
+      setSelectedOrder((prev) => (prev ? nextOrders.find((o) => o.id === prev.id) || prev : null));
+    } else if (!silent && res?.message) {
       showAlert(res.message, 'error');
     }
   };
 
-  // Fetch telemetry & pending orders
+  // Fetch telemetry & pending orders (and poll live on Orders tab)
   useEffect(() => {
     if (activeTab === 'overview') {
       adminGetOverview().then((res) => {
@@ -104,22 +118,26 @@ export default function AdminPage() {
       });
     }
     if (activeTab === 'orders' || activeTab === 'overview') {
-      loadAdminOrders(ordersFilter);
+      loadAdminOrders(ordersFilter, false);
     }
-  }, [activeTab]);
+
+    if (activeTab !== 'orders') return undefined;
+    const timer = setInterval(() => {
+      loadAdminOrders(ordersFilter, true);
+    }, 10000);
+    return () => clearInterval(timer);
+  }, [activeTab, ordersFilter]);
 
   const handleConfirmOrderPayment = async (order) => {
     setProcessingOrderId(order.id);
     const res = await adminConfirmOrderPayment(order.id);
     setProcessingOrderId(null);
     if (res?.success) {
-      const emailMsg = res.emailNotification?.sent
-        ? ' Admin email sent.'
-        : res.emailNotification?.reason
-        ? ` (${res.emailNotification.reason})`
-        : '';
-      showAlert(`${res.message}${emailMsg}`);
-      loadAdminOrders(ordersFilter);
+      showAlert(res.message || `Payment verified for ${order.orderCode}.`);
+      if (res.data) {
+        setSelectedOrder((prev) => (prev?.id === order.id ? res.data : prev));
+      }
+      loadAdminOrders(ordersFilter, true);
       adminGetOverview().then((ov) => ov?.success && setTelemetry(ov.data));
     } else {
       showAlert(res?.message || 'Could not confirm payment', 'error');
@@ -127,14 +145,23 @@ export default function AdminPage() {
   };
 
   const handleRejectOrderPayment = async (orderId) => {
+    const trimmedReason = rejectReason.trim();
+    if (!trimmedReason) {
+      showAlert('Please enter a rejection reason before rejecting payment.', 'error');
+      return;
+    }
+
     setProcessingOrderId(orderId);
-    const res = await adminRejectOrderPayment(orderId, rejectReason.trim() || undefined);
+    const res = await adminRejectOrderPayment(orderId, trimmedReason);
     setProcessingOrderId(null);
     if (res?.success) {
       showAlert(res.message);
       setRejectingOrderId(null);
       setRejectReason('');
-      loadAdminOrders(ordersFilter);
+      if (res.data) {
+        setSelectedOrder((prev) => (prev?.id === orderId ? res.data : prev));
+      }
+      loadAdminOrders(ordersFilter, true);
       adminGetOverview().then((ov) => ov?.success && setTelemetry(ov.data));
     } else {
       showAlert(res?.message || 'Could not reject payment', 'error');
@@ -147,7 +174,10 @@ export default function AdminPage() {
     setProcessingOrderId(null);
     if (res?.success) {
       showAlert(res.message);
-      loadAdminOrders(ordersFilter);
+      if (res.data) {
+        setSelectedOrder((prev) => (prev?.id === orderId ? res.data : prev));
+      }
+      loadAdminOrders(ordersFilter, true);
     } else {
       showAlert(res?.message || 'Failed to update order status', 'error');
     }
@@ -521,49 +551,236 @@ export default function AdminPage() {
       ======================================================== */}
       {activeTab === 'orders' && (
         <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px', flexWrap: 'wrap', gap: '12px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
             <div>
               <h2 style={{ margin: 0, fontSize: '18px' }}>Canteen UPI Payment Verification &amp; Orders</h2>
               <p style={{ margin: '4px 0 0', fontSize: '13px', color: 'var(--text-secondary)' }}>
-                Verify UPI payments manually against your bank/UPI app before confirming kitchen orders.
+                Verify UPI payments manually against your UPI app before confirming orders into the kitchen workflow.
               </p>
             </div>
-            <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-              <select
-                className="clean-outlined-select"
-                value={ordersFilter}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setOrdersFilter(val);
-                  loadAdminOrders(val);
-                }}
-              >
-                <option value="all">All Orders</option>
-                <option value="payment_verification_pending">Pending Payment Verification</option>
-                <option value="confirmed">Confirmed</option>
-                <option value="preparing">Preparing</option>
-                <option value="ready">Ready</option>
-                <option value="completed">Completed</option>
-                <option value="pending_payment">Pending Payment (Not Submitted)</option>
-                <option value="rejected">Rejected</option>
-                <option value="cancelled">Cancelled</option>
-              </select>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => loadAdminOrders(ordersFilter)}
-                disabled={ordersLoading}
-              >
-                {ordersLoading ? 'Loading...' : '↻ Refresh Orders'}
-              </button>
-            </div>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => loadAdminOrders(ordersFilter, false)}
+              disabled={ordersLoading}
+            >
+              {ordersLoading ? 'Loading...' : '↻ Refresh Orders'}
+            </button>
           </div>
 
-          {/* Pending Payment Verification Highlight Section */}
+          {/* Lifecycle Filter Tabs */}
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '20px' }}>
+            {[
+              { id: 'all', label: `All (${ordersSummary.total_orders ?? 0})` },
+              {
+                id: 'payment_verification_pending',
+                label: `⏳ Awaiting Verification (${ordersSummary.awaiting_verification ?? ordersSummary.pending_verification ?? 0})`,
+              },
+              { id: 'pending_payment', label: `Awaiting Payment (${ordersSummary.awaiting_payment ?? 0})` },
+              { id: 'confirmed_preparing', label: `Confirmed / Preparing (${ordersSummary.confirmed_preparing ?? 0})` },
+              { id: 'ready', label: `Ready (${ordersSummary.ready ?? 0})` },
+              { id: 'completed', label: `Completed (${ordersSummary.completed ?? 0})` },
+              { id: 'rejected', label: `Rejected (${ordersSummary.rejected ?? 0})` },
+            ].map((chip) => (
+              <button
+                key={chip.id}
+                type="button"
+                className={`btn ${ordersFilter === chip.id ? 'btn-primary' : 'btn-secondary'}`}
+                style={{ padding: '7px 14px', fontSize: '13px' }}
+                onClick={() => {
+                  setOrdersFilter(chip.id);
+                  loadAdminOrders(chip.id, false);
+                }}
+              >
+                {chip.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Selected Order Complete Details Drawer */}
+          {selectedOrder && (
+            <div
+              className="card"
+              style={{
+                marginBottom: '22px',
+                padding: '22px',
+                border: '2px solid var(--primary)',
+                background: 'var(--card)',
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap', marginBottom: '14px' }}>
+                <div>
+                  <div style={{ fontSize: '12px', textTransform: 'uppercase', color: 'var(--text-secondary)', fontWeight: 700 }}>
+                    Complete Order Details
+                  </div>
+                  <h3 style={{ margin: '4px 0 2px', fontSize: '20px' }}>{selectedOrder.orderCode}</h3>
+                  <div style={{ fontSize: '13.5px', color: 'var(--text-secondary)' }}>
+                    <strong>{selectedOrder.studentName}</strong> · Roll: <strong>{selectedOrder.rollNumber}</strong>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <span className={`order-status-pill order-status-${selectedOrder.status}`}>
+                    Order: {selectedOrder.status}
+                  </span>
+                  <span className="tag">Payment: {selectedOrder.paymentStatus}</span>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{ padding: '5px 10px', fontSize: '12px' }}
+                    onClick={() => {
+                      setSelectedOrder(null);
+                      setRejectingOrderId(null);
+                      setRejectReason('');
+                    }}
+                  >
+                    ✕ Close Details
+                  </button>
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '10px', marginBottom: '14px', fontSize: '13px', color: 'var(--text-secondary)' }}>
+                <div><strong>Ordered At:</strong> {new Date(selectedOrder.createdAt).toLocaleString('en-IN')}</div>
+                {selectedOrder.paymentRequestedAt && (
+                  <div><strong>Payment Requested:</strong> {new Date(selectedOrder.paymentRequestedAt).toLocaleString('en-IN')}</div>
+                )}
+                {selectedOrder.paymentVerifiedAt && (
+                  <div>
+                    <strong>Confirmed:</strong> {new Date(selectedOrder.paymentVerifiedAt).toLocaleString('en-IN')}
+                    {selectedOrder.paymentVerifiedByName ? ` by ${selectedOrder.paymentVerifiedByName}` : ''}
+                  </div>
+                )}
+                {selectedOrder.paymentRejectedAt && (
+                  <div>
+                    <strong>Rejected:</strong> {new Date(selectedOrder.paymentRejectedAt).toLocaleString('en-IN')}
+                    {selectedOrder.paymentRejectedByName ? ` by ${selectedOrder.paymentRejectedByName}` : ''}
+                  </div>
+                )}
+              </div>
+
+              <div className="order-card-items" style={{ marginBottom: '12px' }}>
+                {(selectedOrder.items || []).map((item) => (
+                  <div key={item.id || item.itemName} className="order-card-item-row" style={{ fontSize: '14px' }}>
+                    <span>
+                      {item.itemName} × {item.quantity} (₹{Number(item.unitPrice).toFixed(2)})
+                    </span>
+                    <strong>₹{Number(item.subtotal ?? item.unitPrice * item.quantity).toFixed(2)}</strong>
+                  </div>
+                ))}
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontWeight: 800, fontSize: '17px', marginBottom: '14px' }}>
+                <span>Total Amount (INR)</span>
+                <span>₹{Number(selectedOrder.totalAmount || 0).toFixed(2)}</span>
+              </div>
+
+              {selectedOrder.rejectionReason && (
+                <div style={{ padding: '10px 12px', borderRadius: '8px', background: '#fef2f2', color: '#991b1b', fontSize: '13px', marginBottom: '14px' }}>
+                  <strong>Rejection Reason:</strong> {selectedOrder.rejectionReason}
+                </div>
+              )}
+
+              {['payment_verification_pending', 'pending_payment'].includes(selectedOrder.status) && (
+                rejectingOrderId === selectedOrder.id ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    <input
+                      type="text"
+                      className="clean-outlined-input"
+                      placeholder="Enter required rejection reason (shown to student)..."
+                      value={rejectReason}
+                      onChange={(e) => setRejectReason(e.target.value)}
+                      required
+                    />
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <button
+                        type="button"
+                        className="btn btn-danger"
+                        style={{ flex: 1 }}
+                        disabled={processingOrderId === selectedOrder.id}
+                        onClick={() => handleRejectOrderPayment(selectedOrder.id)}
+                      >
+                        {processingOrderId === selectedOrder.id ? 'Rejecting...' : 'Confirm Reject Payment'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={() => {
+                          setRejectingOrderId(null);
+                          setRejectReason('');
+                        }}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn btn-success"
+                      style={{ flex: 1 }}
+                      disabled={processingOrderId === selectedOrder.id}
+                      onClick={() => handleConfirmOrderPayment(selectedOrder)}
+                    >
+                      {processingOrderId === selectedOrder.id ? 'Confirming...' : '✓ Confirm Payment & Start Kitchen Flow'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      style={{ color: 'var(--danger)', borderColor: '#fecaca' }}
+                      disabled={processingOrderId === selectedOrder.id}
+                      onClick={() => {
+                        setRejectingOrderId(selectedOrder.id);
+                        setRejectReason('');
+                      }}
+                    >
+                      ✕ Reject Payment
+                    </button>
+                  </div>
+                )
+              )}
+
+              {['confirmed', 'preparing', 'ready'].includes(selectedOrder.status) && (
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  {selectedOrder.status === 'confirmed' && (
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={processingOrderId === selectedOrder.id}
+                      onClick={() => handleAdvanceOrderStatus(selectedOrder.id, 'preparing')}
+                    >
+                      Start Preparing
+                    </button>
+                  )}
+                  {selectedOrder.status === 'preparing' && (
+                    <button
+                      type="button"
+                      className="btn btn-success"
+                      disabled={processingOrderId === selectedOrder.id}
+                      onClick={() => handleAdvanceOrderStatus(selectedOrder.id, 'ready')}
+                    >
+                      Mark Ready
+                    </button>
+                  )}
+                  {selectedOrder.status === 'ready' && (
+                    <button
+                      type="button"
+                      className="btn btn-success"
+                      disabled={processingOrderId === selectedOrder.id}
+                      onClick={() => handleAdvanceOrderStatus(selectedOrder.id, 'completed')}
+                    >
+                      Complete Pickup
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Awaiting Verification Highlight Section */}
           {orders.some((o) => o.status === 'payment_verification_pending') && (
             <div style={{ marginBottom: '26px' }}>
               <h3 style={{ fontSize: '15px', color: '#1e40af', marginBottom: '12px' }}>
-                ⏳ Pending Payment Verification ({orders.filter((o) => o.status === 'payment_verification_pending').length})
+                ⏳ Awaiting Verification ({orders.filter((o) => o.status === 'payment_verification_pending').length})
               </h3>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: '14px' }}>
                 {orders
@@ -582,11 +799,11 @@ export default function AdminPage() {
                           </div>
                         </div>
                         <div style={{ textAlign: 'right' }}>
-                          <div style={{ fontSize: '18px', fontWeight: 800, color: '#0f172a' }}>
+                          <div style={{ fontSize: '18px', fontWeight: 800 }}>
                             ₹{Number(order.totalAmount || 0).toFixed(2)}
                           </div>
                           <span className="order-status-pill order-status-payment_verification_pending">
-                            Verification Pending
+                            Awaiting Verification
                           </span>
                         </div>
                       </div>
@@ -614,15 +831,16 @@ export default function AdminPage() {
                           <input
                             type="text"
                             className="clean-outlined-input"
-                            placeholder="Reason for rejection (optional)"
+                            placeholder="Reason for rejection (required)"
                             value={rejectReason}
                             onChange={(e) => setRejectReason(e.target.value)}
+                            required
                           />
                           <div style={{ display: 'flex', gap: '8px' }}>
                             <button
                               type="button"
-                              className="btn btn-primary"
-                              style={{ flex: 1, background: '#dc2626', borderColor: '#dc2626' }}
+                              className="btn btn-danger"
+                              style={{ flex: 1 }}
                               disabled={processingOrderId === order.id}
                               onClick={() => handleRejectOrderPayment(order.id)}
                             >
@@ -641,11 +859,11 @@ export default function AdminPage() {
                           </div>
                         </div>
                       ) : (
-                        <div style={{ display: 'flex', gap: '8px' }}>
+                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                           <button
                             type="button"
-                            className="btn btn-primary"
-                            style={{ flex: 1, background: '#059669', borderColor: '#059669' }}
+                            className="btn btn-success"
+                            style={{ flex: 1 }}
                             disabled={processingOrderId === order.id}
                             onClick={() => handleConfirmOrderPayment(order)}
                           >
@@ -661,7 +879,15 @@ export default function AdminPage() {
                               setRejectReason('');
                             }}
                           >
-                            ✕ Reject Payment
+                            ✕ Reject
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            style={{ padding: '7px 11px', fontSize: '12.5px' }}
+                            onClick={() => setSelectedOrder(order)}
+                          >
+                            Details
                           </button>
                         </div>
                       )}
@@ -671,11 +897,11 @@ export default function AdminPage() {
             </div>
           )}
 
-          {/* All / Filtered Orders Table & Kitchen Lifecycle Controls */}
-          <h3 style={{ fontSize: '15px', marginBottom: '12px' }}>All Canteen Orders ({orders.length})</h3>
+          {/* Filtered Orders List & Kitchen Lifecycle Controls */}
+          <h3 style={{ fontSize: '15px', marginBottom: '12px' }}>Orders ({orders.length})</h3>
           {orders.length === 0 ? (
             <div className="card" style={{ padding: '28px', textAlign: 'center', color: 'var(--text-secondary)' }}>
-              No canteen orders match the current filter.
+              No canteen orders match the selected filter.
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
@@ -691,13 +917,29 @@ export default function AdminPage() {
                         </span>
                       </div>
                       <div style={{ fontSize: '13px', color: 'var(--text-secondary)', marginTop: '4px' }}>
-                        {order.studentName} (Roll: {order.rollNumber}) ·{' '}
+                        {order.studentName} (Roll: {order.rollNumber}) · {new Date(order.createdAt).toLocaleString('en-IN')}
+                      </div>
+                      <div style={{ fontSize: '13px', color: 'var(--text-primary)', marginTop: '4px' }}>
                         {(order.items || []).map((i) => `${i.itemName} × ${i.quantity}`).join(', ')}
                       </div>
+                      {order.rejectionReason && (
+                        <div style={{ fontSize: '12px', color: 'var(--danger)', marginTop: '4px' }}>
+                          Reason: {order.rejectionReason}
+                        </div>
+                      )}
                     </div>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                       <strong style={{ fontSize: '16px' }}>₹{Number(order.totalAmount || 0).toFixed(2)}</strong>
+
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        style={{ padding: '6px 11px', fontSize: '12.5px' }}
+                        onClick={() => setSelectedOrder(order)}
+                      >
+                        Open Details
+                      </button>
 
                       {order.status === 'confirmed' && (
                         <button
@@ -713,8 +955,8 @@ export default function AdminPage() {
                       {order.status === 'preparing' && (
                         <button
                           type="button"
-                          className="btn btn-primary"
-                          style={{ padding: '6px 12px', fontSize: '12.5px', background: '#16a34a', borderColor: '#16a34a' }}
+                          className="btn btn-success"
+                          style={{ padding: '6px 12px', fontSize: '12.5px' }}
                           disabled={processingOrderId === order.id}
                           onClick={() => handleAdvanceOrderStatus(order.id, 'ready')}
                         >
@@ -724,8 +966,8 @@ export default function AdminPage() {
                       {order.status === 'ready' && (
                         <button
                           type="button"
-                          className="btn btn-primary"
-                          style={{ padding: '6px 12px', fontSize: '12.5px', background: '#059669', borderColor: '#059669' }}
+                          className="btn btn-success"
+                          style={{ padding: '6px 12px', fontSize: '12.5px' }}
                           disabled={processingOrderId === order.id}
                           onClick={() => handleAdvanceOrderStatus(order.id, 'completed')}
                         >

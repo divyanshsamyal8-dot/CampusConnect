@@ -25,6 +25,10 @@ export default function Navbar({ onToggleMobile, onToggleCollapse, sidebarCollap
     setSearchQuery,
     pendingRequestsCount,
     totalUnreadDMs,
+    notifications,
+    unreadNotificationsCount,
+    markNotificationRead,
+    markAllNotificationsRead,
     logout,
   } = useApp();
 
@@ -35,7 +39,7 @@ export default function Navbar({ onToggleMobile, onToggleCollapse, sidebarCollap
   const navigate = useNavigate();
   const location = useLocation();
 
-  const totalNotifications = (pendingRequestsCount || 0) + (totalUnreadDMs || 0);
+  const totalNotifications = (pendingRequestsCount || 0) + (totalUnreadDMs || 0) + (unreadNotificationsCount || 0);
 
   useEffect(() => {
     const handleOutsideClick = (e) => {
@@ -134,9 +138,20 @@ export default function Navbar({ onToggleMobile, onToggleCollapse, sidebarCollap
             <div className="header-dropdown-menu notif-dropdown">
               <div className="dropdown-header">
                 <strong>Notifications</strong>
-                <span className="badge-pill">{totalNotifications} new</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  {unreadNotificationsCount > 0 && (
+                    <button
+                      type="button"
+                      className="notif-mark-all-btn"
+                      onClick={markAllNotificationsRead}
+                    >
+                      Mark all read
+                    </button>
+                  )}
+                  <span className="badge-pill">{totalNotifications} new</span>
+                </div>
               </div>
-              <div className="dropdown-body">
+              <div className="dropdown-body" style={{ maxHeight: 360, overflowY: 'auto' }}>
                 {totalUnreadDMs > 0 && (
                   <div
                     className="dropdown-item clickable"
@@ -173,7 +188,42 @@ export default function Navbar({ onToggleMobile, onToggleCollapse, sidebarCollap
                   </div>
                 )}
 
-                {totalNotifications === 0 && (
+                {notifications.map((notif) => (
+                  <div
+                    key={notif.id}
+                    className={`dropdown-item clickable ${!notif.isRead ? 'notif-unread' : ''}`}
+                    onClick={() => {
+                      if (!notif.isRead) markNotificationRead(notif.id);
+                      setNotifOpen(false);
+                      if (notif.orderId) {
+                        navigate(`/canteen/pay/${notif.orderId}`);
+                      } else {
+                        navigate('/canteen?tab=orders');
+                      }
+                    }}
+                  >
+                    <span
+                      className="notif-indicator-orange"
+                      style={{
+                        opacity: notif.isRead ? 0.25 : 1,
+                        background:
+                          notif.type === 'canteen_payment_rejected'
+                            ? 'var(--danger)'
+                            : notif.type === 'canteen_payment_verified'
+                            ? 'var(--success)'
+                            : 'var(--primary)',
+                      }}
+                    />
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div className="dropdown-item-title" style={{ fontWeight: notif.isRead ? 500 : 700 }}>
+                        {notif.title}
+                      </div>
+                      <div className="dropdown-item-desc">{notif.message}</div>
+                    </div>
+                  </div>
+                ))}
+
+                {totalNotifications === 0 && notifications.length === 0 && (
                   <div className="dropdown-empty">All caught up! No new notifications.</div>
                 )}
               </div>

@@ -1265,6 +1265,10 @@ export function AppProvider({ children }) {
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [myOrders, setMyOrders] = useState([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
+  const [notifications, setNotifications] = useState([]);
+  const [unreadNotificationsCount, setUnreadNotificationsCount] = useState(0);
+  const seenNotifIdsRef = useRef(new Set());
+  const notifInitializedRef = useRef(false);
 
   const fetchMenu = useCallback(async () => {
     setMenuLoading(true);
@@ -1310,13 +1314,131 @@ export function AppProvider({ children }) {
     }
   }, [session?.access_token]);
 
-  useEffect(() => {
-    if (session?.access_token) {
-      fetchMyOrders();
-    } else {
-      setMyOrders([]);
+  const fetchNotifications = useCallback(async () => {
+    const token = session?.access_token;
+    if (!token) {
+      setNotifications([]);
+      setUnreadNotificationsCount(0);
+      seenNotifIdsRef.current = new Set();
+      notifInitializedRef.current = false;
+      return { success: false, data: [] };
+    }
+    try {
+      const res = await fetch(`${API_URL}/notifications`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (data.success && Array.isArray(data.data)) {
+        if (!notifInitializedRef.current) {
+          for (const item of data.data) {
+            seenNotifIdsRef.current.add(item.id);
+          }
+          notifInitializedRef.current = true;
+        } else {
+          let hasNewUpdate = false;
+          for (const item of data.data) {
+            if (!seenNotifIdsRef.current.has(item.id)) {
+              seenNotifIdsRef.current.add(item.id);
+              if (!item.isRead) {
+                hasNewUpdate = true;
+                showToast(
+                  item.title,
+                  item.type === 'canteen_payment_rejected' ? 'error' : 'success',
+                  5500
+                );
+              }
+            }
+          }
+          if (hasNewUpdate) {
+            fetchMyOrders();
+          }
+        }
+        setNotifications(data.data);
+        setUnreadNotificationsCount(Number(data.unreadCount || 0));
+        return { success: true, data: data.data, unreadCount: data.unreadCount };
+      }
+      return { success: false, message: data.message };
+    } catch (err) {
+      return { success: false, message: err.message };
     }
   }, [session?.access_token, fetchMyOrders]);
+
+  const markNotificationRead = async (notificationId) => {
+    const token = session?.access_token;
+    if (!token || !notificationId) return { success: false };
+
+    setNotifications((prev) =>
+      prev.map((n) => (n.id === notificationId && !n.isRead ? { ...n, isRead: true, readAt: new Date().toISOString() } : n))
+    );
+    setUnreadNotificationsCount((prev) => {
+      const target = notifications.find((n) => n.id === notificationId);
+      return target && !target.isRead ? Math.max(0, prev - 1) : prev;
+    });
+
+    try {
+      const res = await fetch(`${API_URL}/notifications/${notificationId}/read`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      return await res.json();
+    } catch (err) {
+      return { success: false, message: err.message };
+    }
+  };
+
+  const markAllNotificationsRead = async () => {
+    const token = session?.access_token;
+    if (!token) return { success: false };
+
+    const nowIso = new Date().toISOString();
+    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true, readAt: n.readAt || nowIso })));
+    setUnreadNotificationsCount(0);
+
+    try {
+      const res = await fetch(`${API_URL}/notifications/read-all`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      return await res.json();
+    } catch (err) {
+      return { success: false, message: err.message };
+    }
+  };
+
+  useEffect(() => {
+    if (!session?.access_token) {
+      setMyOrders([]);
+      setNotifications([]);
+      setUnreadNotificationsCount(0);
+      seenNotifIdsRef.current = new Set();
+      notifInitializedRef.current = false;
+      return undefined;
+    }
+
+    fetchMyOrders();
+    fetchNotifications();
+
+    const interval = setInterval(() => {
+      fetchNotifications();
+      fetchMyOrders();
+    }, 10000);
+
+    const handleFocusRefresh = () => {
+      if (document.visibilityState === 'visible') {
+        fetchNotifications();
+        fetchMyOrders();
+      }
+    };
+
+    window.addEventListener('focus', handleFocusRefresh);
+    document.addEventListener('visibilitychange', handleFocusRefresh);
+
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', handleFocusRefresh);
+      document.removeEventListener('visibilitychange', handleFocusRefresh);
+    };
+  }, [session?.access_token, fetchMyOrders, fetchNotifications]);
 
   const addToCart = (item, qtyToAdd = 1) => {
     const increment = Math.max(1, Number(qtyToAdd) || 1);
@@ -1877,6 +1999,12 @@ export function AppProvider({ children }) {
         fetchCanteenOrderById,
         submitOrderPayment,
         cancelCanteenOrder,
+        // Notifications
+        notifications,
+        unreadNotificationsCount,
+        fetchNotifications,
+        markNotificationRead,
+        markAllNotificationsRead,
         // Events & Announcements
         events,
         fetchEvents,

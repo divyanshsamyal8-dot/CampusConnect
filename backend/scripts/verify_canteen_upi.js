@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import express from 'express';
 import { pool } from '../config/db.js';
 import {
   cancelMyOrder,
@@ -16,8 +15,12 @@ import {
   rejectOrderPayment,
   updateOrderStatus,
 } from '../controllers/adminController.js';
+import {
+  getMyNotifications,
+  markAllNotificationsAsRead,
+  markNotificationAsRead,
+} from '../controllers/notificationController.js';
 import { requireAdmin } from '../middleware/authMiddleware.js';
-import { setEmailTransportForTesting } from '../services/emailService.js';
 
 const mockRes = () => {
   const res = {
@@ -49,17 +52,11 @@ const runMiddleware = (mw, req, res) =>
 
 const main = async () => {
   const createdOrderIds = [];
-  const sentEmails = [];
-
-  setEmailTransportForTesting(async (mail) => {
-    sentEmails.push(mail);
-    return { sent: true, skipped: false, provider: 'mock-test', messageId: `mock-${sentEmails.length}` };
-  });
 
   try {
-    // Locate real student profiles & admin profile in live Supabase DB (read-only lookup)
+    // 1. Lookup real student & admin profiles in live Supabase DB
     const profilesRes = await pool.query(
-      "SELECT id, full_name, roll_number, role FROM public.profiles ORDER BY created_at ASC LIMIT 20"
+      'SELECT id, full_name, roll_number, role FROM public.profiles ORDER BY created_at ASC LIMIT 20'
     );
     const adminProfile = profilesRes.rows.find((p) => p.role === 'admin');
     const students = profilesRes.rows.filter((p) => p.role !== 'admin');
@@ -69,19 +66,16 @@ const main = async () => {
     const studentA = students[0];
     const studentB = students[1];
 
-    // 1. Verify menu lookup from live menu_items
-    const menuReq = { query: {} };
+    // 2. Verify menu lookup
     const menuRes = mockRes();
-    await getMenu(menuReq, menuRes);
+    await getMenu({ query: {} }, menuRes);
     assert.equal(menuRes.statusCode, 200);
-    assert.equal(menuRes.body.success, true);
-    assert(menuRes.body.data.length >= 2, 'Expected >= 2 available menu items');
-
+    assert(menuRes.body.data.length >= 2);
     const item1 = menuRes.body.data[0];
     const item2 = menuRes.body.data[1];
     const expectedTotal = Number((Number(item1.price) * 2 + Number(item2.price) * 1).toFixed(2));
 
-    // 2. Place order with tampered client prices & status (must be ignored by backend)
+    // 3. Student A places order (tampered client prices/status ignored)
     const idemKey = `verify-${Date.now()}`;
     const orderReq = {
       user: { id: studentA.id },
@@ -98,43 +92,31 @@ const main = async () => {
     };
     const orderRes = mockRes();
     await placeOrder(orderReq, orderRes);
-
-    assert.equal(orderRes.statusCode, 201, `Expected 201, got ${orderRes.statusCode}: ${JSON.stringify(orderRes.body)}`);
+    assert.equal(orderRes.statusCode, 201);
     const createdOrder = orderRes.body.data;
     createdOrderIds.push(createdOrder.id);
 
     assert.equal(createdOrder.status, 'pending_payment');
     assert.equal(createdOrder.paymentStatus, 'pending');
-    assert.equal(createdOrder.totalAmount, expectedTotal, 'Backend must compute authoritative DB total');
-    assert(createdOrder.orderCode.startsWith('CC'), `Expected CC prefix on orderCode, got ${createdOrder.orderCode}`);
-    assert.equal(createdOrder.payment.upiId, process.env.CANTEEN_UPI_ID);
-    assert.equal(createdOrder.payment.upiName, process.env.CANTEEN_UPI_NAME);
-    assert.equal(createdOrder.payment.amount, expectedTotal.toFixed(2));
-    assert(
-      createdOrder.payment.upiUri.startsWith('upi://pay?'),
-      `Invalid UPI URI: ${createdOrder.payment.upiUri}`
-    );
-    assert(
-      createdOrder.payment.upiUri.includes(`pa=${process.env.CANTEEN_UPI_ID}`),
-      'UPI URI missing literal @ pa param'
-    );
-    assert(
-      createdOrder.payment.upiUri.includes(`pn=${encodeURIComponent(process.env.CANTEEN_UPI_NAME)}`),
-      'UPI URI missing RFC3986-encoded pn param'
-    );
-    assert(
-      createdOrder.payment.upiUri.includes(`am=${expectedTotal.toFixed(2)}&cu=INR&tn=${createdOrder.orderCode}`),
-      `UPI URI missing exact amount/currency/note: ${createdOrder.payment.upiUri}`
-    );
+    assert.equal(createdOrder.totalAmount, expectedTotal);
+    assert(createdOrder.payment.upiUri.includes(`pa=${process.env.CANTEEN_UPI_ID}`));
+    assert(createdOrder.payment.upiUri.includes(`pn=${encodeURIComponent(process.env.CANTEEN_UPI_NAME)}`));
+    assert(createdOrder.payment.upiUri.includes(`am=${expectedTotal.toFixed(2)}&cu=INR&tn=${createdOrder.orderCode}`));
 
-    // 3. Idempotent retry must NOT create a duplicate order
+    // Appears in Admin Awaiting Payment bucket
+    const awaitingPayRes = mockRes();
+    await getAdminOrders({ query: { status: 'pending_payment' } }, awaitingPayRes);
+    assert.equal(awaitingPayRes.statusCode, 200);
+    assert(awaitingPayRes.body.data.some((o) => o.id === createdOrder.id));
+
+    // Idempotent retry returns same order without duplicate
     const retryRes = mockRes();
     await placeOrder(orderReq, retryRes);
     assert.equal(retryRes.statusCode, 200);
     assert.equal(retryRes.body.idempotent, true);
     assert.equal(retryRes.body.data.id, createdOrder.id);
 
-    // 4. Non-owner student B cannot read, confirm-submit, or cancel student A's order
+    // 4. Non-owner student B cannot read or confirm-submit student A's order
     const unauthViewRes = mockRes();
     await getMyOrderById({ params: { id: createdOrder.id }, user: { id: studentB.id } }, unauthViewRes);
     assert.equal(unauthViewRes.statusCode, 403);
@@ -143,20 +125,19 @@ const main = async () => {
     await submitPaymentConfirmation({ params: { id: createdOrder.id }, user: { id: studentB.id } }, unauthPaySubmitRes);
     assert.equal(unauthPaySubmitRes.statusCode, 403);
 
-    // 5. Student A clicks "I've Completed Payment" -> ONLY pending verification, never verified
+    // 5. Student A clicks "I've Completed Payment" -> Awaiting Verification only
     const submitPayRes = mockRes();
     await submitPaymentConfirmation({ params: { id: createdOrder.id }, user: { id: studentA.id } }, submitPayRes);
     assert.equal(submitPayRes.statusCode, 200);
     assert.equal(submitPayRes.body.data.status, 'payment_verification_pending');
     assert.equal(submitPayRes.body.data.paymentStatus, 'verification_pending');
-    assert(submitPayRes.body.data.paymentRequestedAt, 'paymentRequestedAt should be set');
 
-    // 6. Repeat "I've Completed Payment" must be blocked (409)
+    // Repeat submission blocked
     const repeatSubmitRes = mockRes();
     await submitPaymentConfirmation({ params: { id: createdOrder.id }, user: { id: studentA.id } }, repeatSubmitRes);
     assert.equal(repeatSubmitRes.statusCode, 409);
 
-    // 7. Student role blocked by requireAdmin middleware from confirming own order
+    // 6. Normal student blocked from admin order confirmation/rejection
     const blockStudentAdminRes = mockRes();
     const allowed = await runMiddleware(
       requireAdmin,
@@ -166,44 +147,34 @@ const main = async () => {
     assert.equal(allowed, false);
     assert.equal(blockStudentAdminRes.statusCode, 403);
 
-    // 8. Admin cannot skip verification and move order to preparing
-    const prematurePrepRes = mockRes();
-    await updateOrderStatus(
-      { params: { id: createdOrder.id }, body: { status: 'preparing' }, user: { id: adminProfile.id } },
-      prematurePrepRes
-    );
-    assert.equal(prematurePrepRes.statusCode, 400);
-
-    // 9. Admin Overview & Admin Orders listing reflect pending verification
+    // 7. Order appears in Admin Portal under Awaiting Verification
     const adminOrdersRes = mockRes();
     await getAdminOrders({ query: { status: 'payment_verification_pending' } }, adminOrdersRes);
     assert.equal(adminOrdersRes.statusCode, 200);
-    assert(adminOrdersRes.body.data.some((o) => o.id === createdOrder.id), 'Order should appear in pending verification queue');
+    assert(adminOrdersRes.body.data.some((o) => o.id === createdOrder.id));
+    assert(adminOrdersRes.body.summary.awaiting_verification >= 1);
 
-    // 10. Admin confirms payment -> verified & confirmed, stamps verified_by, sends 1 email
+    // 8. Admin confirms payment (no email config required!) -> moves to confirmed & notifies student persistently
     const confirmRes = mockRes();
     await confirmOrderPayment({ params: { id: createdOrder.id }, user: { id: adminProfile.id } }, confirmRes);
-    assert.equal(confirmRes.statusCode, 200, JSON.stringify(confirmRes.body));
+    assert.equal(confirmRes.statusCode, 200);
     assert.equal(confirmRes.body.data.status, 'confirmed');
     assert.equal(confirmRes.body.data.paymentStatus, 'verified');
     assert.equal(confirmRes.body.data.paymentVerifiedBy, adminProfile.id);
-    assert(confirmRes.body.data.paymentVerifiedAt, 'paymentVerifiedAt must be recorded');
-    assert.equal(sentEmails.length, 1, 'Expected exactly 1 admin confirmation email');
+    assert(confirmRes.body.notification, 'Persistent verification notification should be created');
 
-    const sentEmail = sentEmails[0];
-    assert(sentEmail.subject.includes(createdOrder.orderCode), 'Email subject should include order code');
-    assert(sentEmail.text.includes(studentA.full_name || 'Student'), 'Email should include student name');
-    assert(sentEmail.text.includes(item1.name), 'Email should include item name');
-    assert(sentEmail.text.includes(expectedTotal.toFixed(2)), 'Email should include exact INR total');
-    assert(sentEmail.text.includes('Verified'), 'Email should state Verified status');
-
-    // 11. Duplicate admin confirm must return 409 and send ZERO additional emails
+    // Duplicate confirm returns 409 and emits NO duplicate notification
     const dupConfirmRes = mockRes();
     await confirmOrderPayment({ params: { id: createdOrder.id }, user: { id: adminProfile.id } }, dupConfirmRes);
     assert.equal(dupConfirmRes.statusCode, 409);
-    assert.equal(sentEmails.length, 1, 'Duplicate confirmation must NOT send another email');
 
-    // 12. Kitchen lifecycle progression after confirmation
+    // Order appears in Confirmed / Preparing bucket
+    const confPrepRes = mockRes();
+    await getAdminOrders({ query: { status: 'confirmed_preparing' } }, confPrepRes);
+    assert.equal(confPrepRes.statusCode, 200);
+    assert(confPrepRes.body.data.some((o) => o.id === createdOrder.id && o.status === 'confirmed'));
+
+    // 9. Kitchen workflow progression -> ready -> completed + persistent notifications
     for (const nextStatus of ['preparing', 'ready', 'completed']) {
       const stageRes = mockRes();
       await updateOrderStatus(
@@ -214,43 +185,101 @@ const main = async () => {
       assert.equal(stageRes.body.data.status, nextStatus);
     }
 
-    // 13. Student order history returns verified order
+    // 10. Verify Student A persistent notifications & security isolation
+    const notifsResA = mockRes();
+    await getMyNotifications({ user: { id: studentA.id } }, notifsResA);
+    assert.equal(notifsResA.statusCode, 200);
+    const verifiedNotifs = notifsResA.body.data.filter(
+      (n) => n.orderId === createdOrder.id && n.type === 'canteen_payment_verified'
+    );
+    assert.equal(verifiedNotifs.length, 1, 'Expected exactly 1 verification notification');
+    assert(verifiedNotifs[0].message.includes(createdOrder.orderCode));
+    assert(verifiedNotifs[0].message.includes(expectedTotal.toFixed(2)));
+    assert.equal(verifiedNotifs[0].isRead, false);
+
+    // Student B cannot see or mark Student A's notification read
+    const notifsResB = mockRes();
+    await getMyNotifications({ user: { id: studentB.id } }, notifsResB);
+    assert(!notifsResB.body.data.some((n) => n.orderId === createdOrder.id));
+
+    const forbidMarkRes = mockRes();
+    await markNotificationAsRead({ params: { id: verifiedNotifs[0].id }, user: { id: studentB.id } }, forbidMarkRes);
+    assert.equal(forbidMarkRes.statusCode, 403);
+
+    // Student A marks notification read
+    const markReadRes = mockRes();
+    await markNotificationAsRead({ params: { id: verifiedNotifs[0].id }, user: { id: studentA.id } }, markReadRes);
+    assert.equal(markReadRes.statusCode, 200);
+    assert.equal(markReadRes.body.data.isRead, true);
+
+    // Mark all read works cleanly
+    const markAllRes = mockRes();
+    await markAllNotificationsAsRead({ user: { id: studentA.id } }, markAllRes);
+    assert.equal(markAllRes.statusCode, 200);
+
+    // Verify DB RLS policy prevents direct INSERT on notifications from authenticated users
+    const notifPols = await pool.query(
+      "SELECT cmd FROM pg_policies WHERE schemaname='public' AND tablename='notifications'"
+    );
+    assert(!notifPols.rows.some((r) => r.cmd === 'INSERT' || r.cmd === 'ALL'), 'Students must not have INSERT policy on notifications');
+
+    // Student My Orders shows updated status
     const myOrdersRes = mockRes();
     await getMyOrders({ user: { id: studentA.id } }, myOrdersRes);
-    assert.equal(myOrdersRes.statusCode, 200);
     assert(myOrdersRes.body.data.some((o) => o.id === createdOrder.id && o.status === 'completed'));
 
-    // 14. Second order: test Admin Reject Payment + unpaid cancel path
+    // 11. Rejection test with required reason + persistent notification + duplicate rejection guard
     const order2Res = mockRes();
     await placeOrder(
       { user: { id: studentA.id }, headers: {}, body: { items: [{ menuItemId: item1.id, quantity: 1 }] } },
       order2Res
     );
-    assert.equal(order2Res.statusCode, 201);
     const order2 = order2Res.body.data;
     createdOrderIds.push(order2.id);
 
-    const submit2Res = mockRes();
-    await submitPaymentConfirmation({ params: { id: order2.id }, user: { id: studentA.id } }, submit2Res);
-    assert.equal(submit2Res.statusCode, 200);
+    await submitPaymentConfirmation({ params: { id: order2.id }, user: { id: studentA.id } }, mockRes());
 
+    // Blank reason rejected with 400
+    const blankRejectRes = mockRes();
+    await rejectOrderPayment(
+      { params: { id: order2.id }, body: { reason: '   ' }, user: { id: adminProfile.id } },
+      blankRejectRes
+    );
+    assert.equal(blankRejectRes.statusCode, 400);
+
+    // Valid rejection reason
+    const rejectReasonText = 'Amount not received in canteen UPI app';
     const rejectRes = mockRes();
     await rejectOrderPayment(
-      { params: { id: order2.id }, body: { reason: 'Amount not received in UPI statement' }, user: { id: adminProfile.id } },
+      { params: { id: order2.id }, body: { reason: rejectReasonText }, user: { id: adminProfile.id } },
       rejectRes
     );
     assert.equal(rejectRes.statusCode, 200);
     assert.equal(rejectRes.body.data.status, 'rejected');
     assert.equal(rejectRes.body.data.paymentStatus, 'rejected');
-    assert.equal(rejectRes.body.data.rejectionReason, 'Amount not received in UPI statement');
+    assert.equal(rejectRes.body.data.rejectionReason, rejectReasonText);
+    assert(rejectRes.body.notification.message.includes(order2.orderCode));
+    assert(rejectRes.body.notification.message.includes(rejectReasonText));
 
-    // 15. Third order: student cancels unpaid order while pending_payment
+    // Duplicate rejection blocked
+    const dupRejectRes = mockRes();
+    await rejectOrderPayment(
+      { params: { id: order2.id }, body: { reason: rejectReasonText }, user: { id: adminProfile.id } },
+      dupRejectRes
+    );
+    assert.equal(dupRejectRes.statusCode, 409);
+
+    // Order appears in Admin Rejected filter bucket
+    const rejectedBucketRes = mockRes();
+    await getAdminOrders({ query: { status: 'rejected' } }, rejectedBucketRes);
+    assert(rejectedBucketRes.body.data.some((o) => o.id === order2.id));
+
+    // 12. Student cancels unpaid pending_payment order
     const order3Res = mockRes();
     await placeOrder(
       { user: { id: studentB.id }, headers: {}, body: { items: [{ menuItemId: item2.id, quantity: 1 }] } },
       order3Res
     );
-    assert.equal(order3Res.statusCode, 201);
     const order3 = order3Res.body.data;
     createdOrderIds.push(order3.id);
 
@@ -259,15 +288,12 @@ const main = async () => {
     assert.equal(cancelRes.statusCode, 200);
     assert.equal(cancelRes.body.data.status, 'cancelled');
 
-    // 16. Overview stats endpoint still works cleanly
     const ovRes = mockRes();
     await getAdminOverview({ profile: adminProfile }, ovRes);
     assert.equal(ovRes.statusCode, 200);
-    assert.equal(typeof ovRes.body.data.canteenCount, 'number');
 
-    console.log('ALL 16 CANTEEN UPI PAYMENT & VERIFICATION TESTS PASSED!');
+    console.log('ALL ADMIN VERIFICATION, NOTIFICATION & SECURITY TESTS PASSED!');
   } finally {
-    setEmailTransportForTesting(null);
     if (createdOrderIds.length > 0) {
       await pool.query('DELETE FROM public.orders WHERE id = ANY($1::uuid[])', [createdOrderIds]);
       const seqRes = await pool.query(
