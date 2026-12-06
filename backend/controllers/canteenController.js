@@ -13,8 +13,13 @@ export const formatStudentOrder = (orderRow, itemRows = [], includePayment = fal
   const totalAmount = Number(orderRow.total_amount || 0);
 
   let payment = null;
+  let paymentConfigError = null;
   if (includePayment && orderCode && totalAmount > 0) {
-    payment = buildOrderPaymentPayload({ orderCode, totalAmount });
+    try {
+      payment = buildOrderPaymentPayload({ orderCode, totalAmount });
+    } catch (err) {
+      paymentConfigError = err.message;
+    }
   }
 
   return {
@@ -43,6 +48,7 @@ export const formatStudentOrder = (orderRow, itemRows = [], includePayment = fal
       subtotal: Number((Number(item.unit_price) * Number(item.quantity)).toFixed(2)),
     })),
     ...(payment ? { payment } : {}),
+    ...(paymentConfigError ? { paymentConfigError } : {}),
   };
 };
 

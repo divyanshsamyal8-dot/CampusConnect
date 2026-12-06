@@ -29,27 +29,35 @@ export const formatInrAmount = (amount) => {
 };
 
 /**
- * Builds a standard UPI deep link URI with RFC-3986 percent encoding (%20 for spaces).
+ * Encodes a UPI VPA while keeping `@` unencoded per the NPCI UPI Linking specification.
+ */
+const encodeUpiVpa = (vpa) => encodeURIComponent(String(vpa || '').trim()).replace(/%40/g, '@');
+
+/**
+ * Builds a standard UPI deep link URI with RFC-3986 percent encoding (%20 for spaces)
+ * and literal `@` in the `pa` VPA field for maximum UPI app compatibility.
  * Format: upi://pay?pa=<upiId>&pn=<encodedName>&am=<2-decimal>&cu=INR&tn=<orderCode>
  */
 export const buildUpiPaymentUri = ({ upiId, upiName, amount, orderCode }) => {
   const formattedAmount = formatInrAmount(amount);
   const note = String(orderCode || '').trim();
+  const payeeVpa = String(upiId || '').trim();
+  const payeeName = String(upiName || '').trim();
+
+  if (!payeeVpa || !payeeName) {
+    throw new Error('Payee UPI ID and display name are required.');
+  }
   if (!note) {
     throw new Error('Order code is required to construct UPI payment URI.');
   }
 
-  const params = [
-    ['pa', upiId],
-    ['pn', upiName],
-    ['am', formattedAmount],
-    ['cu', 'INR'],
-    ['tn', note],
-  ];
-
-  const query = params
-    .map(([key, value]) => `${key}=${encodeURIComponent(String(value))}`)
-    .join('&');
+  const query = [
+    `pa=${encodeUpiVpa(payeeVpa)}`,
+    `pn=${encodeURIComponent(payeeName)}`,
+    `am=${encodeURIComponent(formattedAmount)}`,
+    `cu=INR`,
+    `tn=${encodeURIComponent(note)}`,
+  ].join('&');
 
   return `upi://pay?${query}`;
 };

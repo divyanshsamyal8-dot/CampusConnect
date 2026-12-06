@@ -1,4 +1,13 @@
 /* Campus Canteen */
+.canteen-page-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
 .canteen-grid {
   display: grid;
   grid-template-columns: 1.5fr 1fr;
@@ -24,6 +33,13 @@
   background: var(--card);
 }
 
+.menu-item-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
 .menu-item-icon {
   width: 46px;
   height: 46px;
@@ -37,38 +53,25 @@
   flex-shrink: 0;
 }
 
-.menu-item-name {
+.menu-item-info h4 {
+  margin: 0 0 3px 0;
   font-size: 14.5px;
   font-weight: 700;
   color: var(--text-primary);
 }
 
-.menu-item-price {
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--primary);
+.menu-item-info p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
 }
 
-.add-to-cart {
-  padding: 7px 14px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--primary-soft-border);
-  background: var(--primary-soft);
-  color: var(--primary);
-  font-size: 12.5px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: var(--transition);
-}
-
-.add-to-cart:hover {
-  background: var(--primary);
-  color: #FFFFFF;
-}
-
-.cart-items-container {
-  max-height: 360px;
-  overflow-y: auto;
+.cart-box {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  padding: 20px;
+  box-shadow: var(--shadow-sm);
 }
 
 .cart-item {
@@ -91,10 +94,11 @@
   background: var(--card);
   color: var(--text-secondary);
   cursor: pointer;
-  font-size: 15px;
+  font-size: 14px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
 }
 
 .remove-cart-btn:hover {
@@ -112,13 +116,6 @@
   color: var(--text-primary);
 }
 
-@media (max-width: 960px) {
-  .canteen-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-
 /* Canteen Tabs & Quantity Stepper */
 .canteen-header-tabs {
   display: flex;
@@ -130,10 +127,11 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  background: var(--bg-soft, #f1f5f9);
+  background: var(--surface-muted);
   border: 1px solid var(--border);
   border-radius: 999px;
   padding: 2px 6px;
+  flex-shrink: 0;
 }
 
 .canteen-qty-btn {
@@ -141,7 +139,7 @@
   height: 24px;
   border-radius: 50%;
   border: none;
-  background: var(--surface, #ffffff);
+  background: var(--card);
   color: var(--text-primary);
   font-weight: 700;
   cursor: pointer;
@@ -162,6 +160,7 @@
   text-align: center;
   font-size: 13px;
   font-weight: 700;
+  color: var(--text-primary);
 }
 
 /* Order Status Badges */
@@ -169,7 +168,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 10px;
+  padding: 5px 12px;
   border-radius: 999px;
   font-size: 12px;
   font-weight: 600;
@@ -211,18 +210,19 @@
 /* My Orders Card List */
 .orders-list-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
   gap: 16px;
 }
 
 .order-card {
-  background: var(--surface);
+  background: var(--card);
   border: 1px solid var(--border);
   border-radius: 14px;
   padding: 16px;
   display: flex;
   flex-direction: column;
   gap: 12px;
+  color: var(--text-primary);
 }
 
 .order-card-header {
@@ -245,6 +245,7 @@
 .order-card-item-row {
   display: flex;
   justify-content: space-between;
+  gap: 8px;
   color: var(--text-secondary);
 }
 
@@ -270,13 +271,15 @@
   justify-content: space-between;
   gap: 10px;
   padding: 12px 14px;
-  background: var(--bg-soft, #f8fafc);
+  background: var(--surface-muted);
   border: 1px solid var(--border);
   border-radius: 10px;
+  color: var(--text-primary);
 }
 
 .upi-qr-card {
-  background: #ffffff;
+  background: var(--card);
+  color: var(--text-primary);
   border: 1px solid var(--border);
   border-radius: 14px;
   padding: 20px;
@@ -284,16 +287,23 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
+}
+
+.upi-qr-frame {
+  background: #ffffff;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid #cbd5e1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .upi-qr-img {
-  width: 220px;
-  height: 220px;
-  border-radius: 10px;
-  border: 1px solid #e2e8f0;
-  padding: 8px;
-  background: #ffffff;
+  width: 224px;
+  height: 224px;
+  display: block;
 }
 
 .upi-notice-box {
@@ -303,7 +313,17 @@
   border-radius: 10px;
   padding: 12px 14px;
   font-size: 13px;
-  line-height: 1.45;
+  line-height: 1.5;
+}
+
+.upi-warning-box {
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  border-radius: 10px;
+  padding: 12px 14px;
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 .upi-pay-now-btn {
@@ -331,6 +351,12 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+@media (max-width: 960px) {
+  .canteen-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 900px) {

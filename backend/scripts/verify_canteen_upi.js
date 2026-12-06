@@ -115,8 +115,8 @@ const main = async () => {
       `Invalid UPI URI: ${createdOrder.payment.upiUri}`
     );
     assert(
-      createdOrder.payment.upiUri.includes(`pa=${encodeURIComponent(process.env.CANTEEN_UPI_ID)}`),
-      'UPI URI missing pa param'
+      createdOrder.payment.upiUri.includes(`pa=${process.env.CANTEEN_UPI_ID}`),
+      'UPI URI missing literal @ pa param'
     );
     assert(
       createdOrder.payment.upiUri.includes(`pn=${encodeURIComponent(process.env.CANTEEN_UPI_NAME)}`),

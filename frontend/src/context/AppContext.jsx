@@ -1250,22 +1250,38 @@ export function AppProvider({ children }) {
   // ----------------------------------------------------
   // 6. CANTEEN STATE
   // ----------------------------------------------------
-  const [menu, setMenu] = useState(() => loadFromStorage('campusConnectMenu', canteenMenu));
+  const isUuidItemId = (id) =>
+    typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id);
+
+  const [menu, setMenu] = useState(() => {
+    const cached = loadFromStorage('campusConnectMenu', []);
+    if (Array.isArray(cached) && cached.length > 0 && cached.every((item) => isUuidItemId(item?.id))) {
+      return cached;
+    }
+    return [];
+  });
+  const [menuLoading, setMenuLoading] = useState(false);
   const [cart, setCart] = useState([]);
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [myOrders, setMyOrders] = useState([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
 
   const fetchMenu = useCallback(async () => {
+    setMenuLoading(true);
     try {
       const res = await fetch(`${API_URL}/canteen/menu`);
       const data = await res.json();
-      if (data.success && Array.isArray(data.data) && data.data.length > 0) {
+      if (data.success && Array.isArray(data.data)) {
         setMenu(data.data);
         saveToStorage('campusConnectMenu', data.data);
+        return { success: true, data: data.data };
       }
+      return { success: false, message: data.message || 'Failed to load canteen menu' };
     } catch (err) {
       console.warn('Could not fetch canteen menu from API:', err.message);
+      return { success: false, message: err.message };
+    } finally {
+      setMenuLoading(false);
     }
   }, []);
 
@@ -1844,6 +1860,7 @@ export function AppProvider({ children }) {
         startDMWithFriend,
         // Canteen
         menu,
+        menuLoading,
         cart,
         myOrders,
         ordersLoading,

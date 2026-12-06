@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 
@@ -21,10 +21,18 @@ const formatDateTime = (iso) => {
   return d.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
 };
 
+const formatCategoryLabel = (cat) =>
+  String(cat || '')
+    .split(/[-_\s]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ');
+
 export default function CanteenPage() {
   const navigate = useNavigate();
   const {
     menu,
+    menuLoading,
     cart,
     myOrders,
     ordersLoading,
@@ -34,30 +42,39 @@ export default function CanteenPage() {
     updateCartItemQuantity,
     removeFromCart,
     placeCanteenOrder,
+    fetchMenu,
     fetchMyOrders,
     cancelCanteenOrder,
   } = useApp();
 
   const [viewMode, setViewMode] = useState('menu');
   const [submittingOrder, setSubmittingOrder] = useState(false);
-  // Keep a stable idempotency key per cart session so double-clicks cannot create duplicate orders
   const [orderNonce, setOrderNonce] = useState(() => `cc-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`);
 
-  const categories = useMemo(
-    () => [
-      { id: 'all', label: 'All Categories' },
-      { id: 'snacks', label: 'Snacks' },
-      { id: 'meals', label: 'Meals' },
-      { id: 'beverages', label: 'Beverages' },
-      { id: 'desserts', label: 'Desserts' },
-      { id: 'south-indian', label: 'South Indian' },
-      { id: 'chinese', label: 'Chinese' },
-    ],
-    []
-  );
+  // Ensure live UUID menu items are always fetched on mount
+  useEffect(() => {
+    fetchMenu();
+  }, [fetchMenu]);
 
-  const filteredMenu =
-    selectedCategory === 'all' ? menu : menu.filter((item) => item.category === selectedCategory);
+  const categories = useMemo(() => {
+    const seen = new Set();
+    const list = [{ id: 'all', label: 'All Categories' }];
+    for (const item of menu) {
+      const cat = item?.category;
+      if (cat && !seen.has(cat)) {
+        seen.add(cat);
+        list.push({ id: cat, label: formatCategoryLabel(cat) });
+      }
+    }
+    return list;
+  }, [menu]);
+
+  const activeCategory = useMemo(() => {
+    if (selectedCategory === 'all') return 'all';
+    return categories.some((c) => c.id === selectedCategory) ? selectedCategory : 'all';
+  }, [categories, selectedCategory]);
+
+  const filteredMenu = activeCategory === 'all' ? menu : menu.filter((item) => item.category === activeCategory);
 
   const cartQtyMap = useMemo(() => {
     const map = new Map();
@@ -99,11 +116,15 @@ export default function CanteenPage() {
   ).length;
 
   return (
-    <section className="page-section active" id="page-canteen">
-      <div className="page-title-bar" style={{ flexWrap: 'wrap', gap: 12 }}>
+    <div className="view-section" id="page-canteen" style={{ maxWidth: 1180, margin: '0 auto', paddingBottom: 64 }}>
+      <div className="canteen-page-header">
         <div>
-          <h1 className="page-title">Campus Canteen</h1>
-          <p className="page-subtitle">Order freshly prepared campus food &amp; pay via UPI</p>
+          <h1 className="section-header" style={{ marginBottom: 4 }}>
+            Campus Canteen
+          </h1>
+          <p className="page-subtitle" style={{ margin: 0 }}>
+            Order freshly prepared campus food &amp; pay via UPI
+          </p>
         </div>
 
         <div className="canteen-header-tabs">
@@ -119,7 +140,8 @@ export default function CanteenPage() {
             className={`btn ${viewMode === 'orders' ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => handleSwitchTab('orders')}
           >
-            🧾 My Orders {pendingActionCount > 0 ? `(${pendingActionCount})` : myOrders.length > 0 ? `(${myOrders.length})` : ''}
+            🧾 My Orders{' '}
+            {pendingActionCount > 0 ? `(${pendingActionCount})` : myOrders.length > 0 ? `(${myOrders.length})` : ''}
           </button>
         </div>
       </div>
@@ -131,7 +153,7 @@ export default function CanteenPage() {
             <div style={{ marginBottom: 16, maxWidth: 260 }}>
               <select
                 className="form-select"
-                value={selectedCategory}
+                value={activeCategory}
                 onChange={(e) => setSelectedCategory(e.target.value)}
                 aria-label="Filter menu by category"
               >
@@ -143,9 +165,16 @@ export default function CanteenPage() {
               </select>
             </div>
 
-            {filteredMenu.length === 0 ? (
+            {menuLoading && menu.length === 0 ? (
               <div className="card" style={{ padding: 28, textAlign: 'center', color: 'var(--text-secondary)' }}>
-                No items available in this category right now.
+                Loading canteen menu...
+              </div>
+            ) : filteredMenu.length === 0 ? (
+              <div className="card" style={{ padding: 28, textAlign: 'center', color: 'var(--text-secondary)' }}>
+                <p style={{ margin: '0 0 12px' }}>No menu items available right now.</p>
+                <button type="button" className="btn btn-secondary" onClick={fetchMenu}>
+                  ↻ Retry Loading Menu
+                </button>
               </div>
             ) : (
               <div>
@@ -160,7 +189,7 @@ export default function CanteenPage() {
                         <div className="menu-item-info">
                           <h4>{item.n || item.name}</h4>
                           <p style={{ textTransform: 'capitalize' }}>
-                            {item.category?.replace('-', ' ')} · ₹{unitPrice.toFixed(2)}
+                            {formatCategoryLabel(item.category)} · ₹{unitPrice.toFixed(2)}
                           </p>
                         </div>
                       </div>
@@ -204,10 +233,17 @@ export default function CanteenPage() {
 
           {/* Cart Box */}
           <div className="cart-box">
-            <h3 style={{ fontSize: 16, fontWeight: 700, marginBottom: 16 }}>Your Order</h3>
-            <div style={{ minHeight: 100 }}>
+            <h3 style={{ fontSize: 16, fontWeight: 700, margin: '0 0 16px 0' }}>Your Order</h3>
+            <div style={{ minHeight: 80 }}>
               {cart.length === 0 ? (
-                <div style={{ textAlign: 'center', padding: '24px 0', color: 'var(--text-secondary)', fontSize: '13.5px' }}>
+                <div
+                  style={{
+                    textAlign: 'center',
+                    padding: '24px 0',
+                    color: 'var(--text-secondary)',
+                    fontSize: '13.5px',
+                  }}
+                >
                   Your cart is empty. Add items from the menu.
                 </div>
               ) : (
@@ -218,9 +254,7 @@ export default function CanteenPage() {
                   return (
                     <div key={item.id} className="cart-item">
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontWeight: 600, fontSize: '13.5px' }}>
-                          {item.n || item.name}
-                        </div>
+                        <div style={{ fontWeight: 600, fontSize: '13.5px' }}>{item.n || item.name}</div>
                         <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
                           ₹{unitPrice.toFixed(2)} × {qty} = ₹{lineTotal}
                         </div>
@@ -271,7 +305,12 @@ export default function CanteenPage() {
               <button
                 type="button"
                 className="btn btn-primary"
-                style={{ width: '100%', padding: 12, marginTop: 14, opacity: submittingOrder || cart.length === 0 ? 0.7 : 1 }}
+                style={{
+                  width: '100%',
+                  padding: 12,
+                  marginTop: 14,
+                  opacity: submittingOrder || cart.length === 0 ? 0.7 : 1,
+                }}
                 disabled={submittingOrder || cart.length === 0}
                 onClick={handlePlaceOrder}
               >
@@ -282,7 +321,7 @@ export default function CanteenPage() {
         </div>
       ) : (
         <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, gap: 10, flexWrap: 'wrap' }}>
             <div style={{ fontSize: 14, color: 'var(--text-secondary)' }}>
               Track UPI payment verification and pickup status for your canteen orders.
             </div>
@@ -307,7 +346,9 @@ export default function CanteenPage() {
                 <div key={order.id} className="order-card">
                   <div className="order-card-header">
                     <div>
-                      <div style={{ fontWeight: 800, fontSize: 16 }}>{order.orderCode || `CC${order.orderNumber}`}</div>
+                      <div style={{ fontWeight: 800, fontSize: 16 }}>
+                        {order.orderCode || `CC${order.orderNumber}`}
+                      </div>
                       <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
                         {formatDateTime(order.createdAt)}
                       </div>
@@ -335,7 +376,8 @@ export default function CanteenPage() {
 
                   {order.status === 'payment_verification_pending' && (
                     <div className="upi-notice-box">
-                      Your payment confirmation request has been submitted. The canteen will verify your payment shortly.
+                      Your payment confirmation request has been submitted. The canteen will verify your payment
+                      shortly.
                     </div>
                   )}
 
@@ -366,7 +408,8 @@ export default function CanteenPage() {
                       }}
                     >
                       <strong>Payment Rejected:</strong>{' '}
-                      {order.rejectionReason || 'Payment could not be verified. Please contact the canteen counter.'}
+                      {order.rejectionReason ||
+                        'Payment could not be verified. Please contact the canteen counter.'}
                     </div>
                   )}
 
@@ -405,6 +448,6 @@ export default function CanteenPage() {
           )}
         </div>
       )}
-    </section>
+    </div>
   );
 }
