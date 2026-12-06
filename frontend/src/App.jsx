@@ -14,6 +14,7 @@ import CommunitiesPage from './pages/Communities/CommunitiesPage';
 import ChatPage from './pages/Chat/ChatPage';
 import FriendsPage from './pages/Friends/FriendsPage';
 import CanteenPage from './pages/Canteen/CanteenPage';
+import CanteenPaymentPage from './pages/Canteen/CanteenPaymentPage';
 import ReportProblemPage from './pages/ReportProblem/ReportProblemPage';
 import QuestionsPage from './pages/Questions/QuestionsPage';
 import EventsPage from './pages/Events/EventsPage';
@@ -175,6 +176,14 @@ export default function App() {
               element={
                 <ProtectedRoute>
                   <CanteenPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/canteen/pay/:orderId"
+              element={
+                <ProtectedRoute>
+                  <CanteenPaymentPage />
                 </ProtectedRoute>
               }
             />

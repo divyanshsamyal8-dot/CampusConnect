@@ -1253,6 +1253,8 @@ export function AppProvider({ children }) {
   const [menu, setMenu] = useState(() => loadFromStorage('campusConnectMenu', canteenMenu));
   const [cart, setCart] = useState([]);
   const [selectedCategory, setSelectedCategory] = useState('all');
+  const [myOrders, setMyOrders] = useState([]);
+  const [ordersLoading, setOrdersLoading] = useState(false);
 
   const fetchMenu = useCallback(async () => {
     try {
@@ -1267,41 +1269,186 @@ export function AppProvider({ children }) {
     }
   }, []);
 
-  const addToCart = (item) => setCart((prev) => [...prev, item]);
-  const removeFromCart = (index) => setCart((prev) => prev.filter((_, i) => i !== index));
+  const fetchMyOrders = useCallback(async () => {
+    const token = session?.access_token;
+    if (!token) {
+      setMyOrders([]);
+      return { success: false, data: [] };
+    }
+    setOrdersLoading(true);
+    try {
+      const res = await fetch(`${API_URL}/canteen/orders`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (data.success && Array.isArray(data.data)) {
+        setMyOrders(data.data);
+        return { success: true, data: data.data };
+      }
+      return { success: false, message: data.message || 'Failed to load orders' };
+    } catch (err) {
+      console.warn('Could not fetch canteen orders:', err.message);
+      return { success: false, message: err.message };
+    } finally {
+      setOrdersLoading(false);
+    }
+  }, [session?.access_token]);
 
-  const checkout = async () => {
+  useEffect(() => {
+    if (session?.access_token) {
+      fetchMyOrders();
+    } else {
+      setMyOrders([]);
+    }
+  }, [session?.access_token, fetchMyOrders]);
+
+  const addToCart = (item, qtyToAdd = 1) => {
+    const increment = Math.max(1, Number(qtyToAdd) || 1);
+    setCart((prev) => {
+      const idx = prev.findIndex((c) => c.id === item.id);
+      if (idx >= 0) {
+        return prev.map((c, i) =>
+          i === idx ? { ...c, quantity: Math.min(50, (c.quantity || 1) + increment) } : c
+        );
+      }
+      return [...prev, { ...item, quantity: Math.min(50, increment) }];
+    });
+  };
+
+  const updateCartItemQuantity = (menuItemId, quantity) => {
+    const nextQty = Number(quantity);
+    if (!Number.isFinite(nextQty) || nextQty <= 0) {
+      setCart((prev) => prev.filter((item) => item.id !== menuItemId));
+      return;
+    }
+    setCart((prev) =>
+      prev.map((item) =>
+        item.id === menuItemId ? { ...item, quantity: Math.min(50, Math.floor(nextQty)) } : item
+      )
+    );
+  };
+
+  const removeFromCart = (idOrIndex) => {
+    if (typeof idOrIndex === 'number') {
+      setCart((prev) => prev.filter((_, i) => i !== idOrIndex));
+    } else {
+      setCart((prev) => prev.filter((item) => item.id !== idOrIndex));
+    }
+  };
+
+  const clearCart = () => setCart([]);
+
+  const placeCanteenOrder = async (idempotencyKey = null) => {
     if (cart.length === 0) {
       showToast('Your cart is empty! Add some items first.', 'error');
-      return false;
+      return { success: false, message: 'Cart is empty' };
     }
-    const total = cart.reduce((sum, item) => sum + (item.p || item.price || 0), 0);
     const token = session?.access_token;
+    if (!token) {
+      showToast('Please log in to place a canteen order.', 'error');
+      return { success: false, message: 'Authentication required' };
+    }
+
+    const requestItems = cart.map((item) => ({
+      menuItemId: item.id,
+      quantity: Math.max(1, Number(item.quantity) || 1),
+    }));
 
     try {
-      if (token) {
-        const res = await fetch(`${API_URL}/canteen/order`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ items: cart, total }),
-        });
-        const data = await res.json();
-        if (data.success) {
-          showToast(
-            `Order ${data.data.orderId} placed! Total: ₹${total} · Pickup in ~${data.data.estimatedMinutes} mins.`,
-            'success',
-            5000
-          );
-          setCart([]);
-          return true;
-        }
+      const headers = {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      };
+      if (idempotencyKey) {
+        headers['Idempotency-Key'] = idempotencyKey;
       }
-    } catch (_) {}
 
-    const orderId = 'ORD' + Math.floor(1000 + Math.random() * 9000);
-    showToast(`Order ${orderId} placed! Total: ₹${total} · Pickup in ~15 mins.`, 'success', 5000);
-    setCart([]);
-    return true;
+      const res = await fetch(`${API_URL}/canteen/order`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ items: requestItems, idempotencyKey }),
+      });
+      const data = await res.json();
+      if (data.success && data.data) {
+        setCart([]);
+        fetchMyOrders();
+        showToast(
+          `Order ${data.data.orderCode} created! Complete UPI payment of ₹${Number(data.data.totalAmount).toFixed(2)}.`,
+          'success',
+          4500
+        );
+        return { success: true, data: data.data };
+      }
+      const errMsg = data.message || 'Could not create canteen order.';
+      showToast(errMsg, 'error');
+      return { success: false, message: errMsg };
+    } catch (err) {
+      const errMsg = err?.message || 'Network error placing order.';
+      showToast(errMsg, 'error');
+      return { success: false, message: errMsg };
+    }
+  };
+
+  const checkout = async (idempotencyKey = null) => placeCanteenOrder(idempotencyKey);
+
+  const fetchCanteenOrderById = useCallback(
+    async (orderId) => {
+      const token = session?.access_token;
+      if (!token) return { success: false, message: 'Authentication required' };
+      try {
+        const res = await fetch(`${API_URL}/canteen/orders/${orderId}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        return await res.json();
+      } catch (err) {
+        return { success: false, message: err.message };
+      }
+    },
+    [session?.access_token]
+  );
+
+  const submitOrderPayment = async (orderId) => {
+    const token = session?.access_token;
+    if (!token) return { success: false, message: 'Authentication required' };
+    try {
+      const res = await fetch(`${API_URL}/canteen/orders/${orderId}/payment-submitted`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast(data.message, 'success', 5000);
+        fetchMyOrders();
+      } else {
+        showToast(data.message || 'Could not submit payment confirmation.', 'error');
+      }
+      return data;
+    } catch (err) {
+      showToast(err.message || 'Network error confirming payment.', 'error');
+      return { success: false, message: err.message };
+    }
+  };
+
+  const cancelCanteenOrder = async (orderId) => {
+    const token = session?.access_token;
+    if (!token) return { success: false, message: 'Authentication required' };
+    try {
+      const res = await fetch(`${API_URL}/canteen/orders/${orderId}/cancel`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast('Order cancelled.', 'info');
+        fetchMyOrders();
+      } else {
+        showToast(data.message || 'Unable to cancel order.', 'error');
+      }
+      return data;
+    } catch (err) {
+      showToast(err.message || 'Network error cancelling order.', 'error');
+      return { success: false, message: err.message };
+    }
   };
 
   // ----------------------------------------------------
@@ -1558,6 +1705,64 @@ export function AppProvider({ children }) {
     }
   };
 
+  const adminGetOrders = async (status = 'all') => {
+    const token = session?.access_token;
+    if (!token) return { success: false, message: 'Unauthorized' };
+    try {
+      const qs = status && status !== 'all' ? `?status=${encodeURIComponent(status)}` : '';
+      const res = await fetch(`${API_URL}/admin/orders${qs}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      return await res.json();
+    } catch (err) {
+      return { success: false, message: err.message };
+    }
+  };
+
+  const adminConfirmOrderPayment = async (orderId) => {
+    const token = session?.access_token;
+    if (!token) return { success: false, message: 'Unauthorized' };
+    try {
+      const res = await fetch(`${API_URL}/admin/orders/${orderId}/confirm-payment`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      return await res.json();
+    } catch (err) {
+      return { success: false, message: err.message };
+    }
+  };
+
+  const adminRejectOrderPayment = async (orderId, reason) => {
+    const token = session?.access_token;
+    if (!token) return { success: false, message: 'Unauthorized' };
+    try {
+      const res = await fetch(`${API_URL}/admin/orders/${orderId}/reject-payment`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ reason }),
+      });
+      return await res.json();
+    } catch (err) {
+      return { success: false, message: err.message };
+    }
+  };
+
+  const adminUpdateOrderStatus = async (orderId, status) => {
+    const token = session?.access_token;
+    if (!token) return { success: false, message: 'Unauthorized' };
+    try {
+      const res = await fetch(`${API_URL}/admin/orders/${orderId}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ status }),
+      });
+      return await res.json();
+    } catch (err) {
+      return { success: false, message: err.message };
+    }
+  };
+
   const pendingRequestsCount = friendRequests.length;
   const savedPosts = posts.filter((p) => p.saved);
 
@@ -1640,12 +1845,21 @@ export function AppProvider({ children }) {
         // Canteen
         menu,
         cart,
+        myOrders,
+        ordersLoading,
         selectedCategory,
         setSelectedCategory,
         addToCart,
+        updateCartItemQuantity,
         removeFromCart,
+        clearCart,
+        placeCanteenOrder,
         checkout,
         fetchMenu,
+        fetchMyOrders,
+        fetchCanteenOrderById,
+        submitOrderPayment,
+        cancelCanteenOrder,
         // Events & Announcements
         events,
         fetchEvents,
@@ -1658,6 +1872,10 @@ export function AppProvider({ children }) {
         adminAddCanteenItem,
         adminUpdateCanteenItem,
         adminDeleteCanteenItem,
+        adminGetOrders,
+        adminConfirmOrderPayment,
+        adminRejectOrderPayment,
+        adminUpdateOrderStatus,
         adminAddEvent,
         adminUpdateEvent,
         adminDeleteEvent,

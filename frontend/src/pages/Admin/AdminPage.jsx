@@ -11,6 +11,10 @@ export default function AdminPage() {
     adminAddCanteenItem,
     adminUpdateCanteenItem,
     adminDeleteCanteenItem,
+    adminGetOrders,
+    adminConfirmOrderPayment,
+    adminRejectOrderPayment,
+    adminUpdateOrderStatus,
     events,
     fetchEvents,
     adminAddEvent,
@@ -28,6 +32,15 @@ export default function AdminPage() {
   const [telemetry, setTelemetry] = useState(null);
   const [loading, setLoading] = useState(false);
   const [alertMsg, setAlertMsg] = useState({ text: '', type: '' });
+
+  // Canteen orders & UPI verification state
+  const [orders, setOrders] = useState([]);
+  const [ordersSummary, setOrdersSummary] = useState({ pending_verification: 0, active_kitchen: 0, total_orders: 0 });
+  const [ordersFilter, setOrdersFilter] = useState('all');
+  const [ordersLoading, setOrdersLoading] = useState(false);
+  const [processingOrderId, setProcessingOrderId] = useState(null);
+  const [rejectingOrderId, setRejectingOrderId] = useState(null);
+  const [rejectReason, setRejectReason] = useState('');
 
   // Canteen form state
   const [canteenForm, setCanteenForm] = useState({
@@ -71,14 +84,74 @@ export default function AdminPage() {
     setTimeout(() => setAlertMsg({ text: '', type: '' }), 4000);
   };
 
-  // Fetch telemetry
+  const loadAdminOrders = async (statusFilter = ordersFilter) => {
+    setOrdersLoading(true);
+    const res = await adminGetOrders(statusFilter);
+    setOrdersLoading(false);
+    if (res?.success) {
+      setOrders(res.data || []);
+      if (res.summary) setOrdersSummary(res.summary);
+    } else if (res?.message) {
+      showAlert(res.message, 'error');
+    }
+  };
+
+  // Fetch telemetry & pending orders
   useEffect(() => {
     if (activeTab === 'overview') {
       adminGetOverview().then((res) => {
         if (res?.success) setTelemetry(res.data);
       });
     }
+    if (activeTab === 'orders' || activeTab === 'overview') {
+      loadAdminOrders(ordersFilter);
+    }
   }, [activeTab]);
+
+  const handleConfirmOrderPayment = async (order) => {
+    setProcessingOrderId(order.id);
+    const res = await adminConfirmOrderPayment(order.id);
+    setProcessingOrderId(null);
+    if (res?.success) {
+      const emailMsg = res.emailNotification?.sent
+        ? ' Admin email sent.'
+        : res.emailNotification?.reason
+        ? ` (${res.emailNotification.reason})`
+        : '';
+      showAlert(`${res.message}${emailMsg}`);
+      loadAdminOrders(ordersFilter);
+      adminGetOverview().then((ov) => ov?.success && setTelemetry(ov.data));
+    } else {
+      showAlert(res?.message || 'Could not confirm payment', 'error');
+    }
+  };
+
+  const handleRejectOrderPayment = async (orderId) => {
+    setProcessingOrderId(orderId);
+    const res = await adminRejectOrderPayment(orderId, rejectReason.trim() || undefined);
+    setProcessingOrderId(null);
+    if (res?.success) {
+      showAlert(res.message);
+      setRejectingOrderId(null);
+      setRejectReason('');
+      loadAdminOrders(ordersFilter);
+      adminGetOverview().then((ov) => ov?.success && setTelemetry(ov.data));
+    } else {
+      showAlert(res?.message || 'Could not reject payment', 'error');
+    }
+  };
+
+  const handleAdvanceOrderStatus = async (orderId, nextStatus) => {
+    setProcessingOrderId(orderId);
+    const res = await adminUpdateOrderStatus(orderId, nextStatus);
+    setProcessingOrderId(null);
+    if (res?.success) {
+      showAlert(res.message);
+      loadAdminOrders(ordersFilter);
+    } else {
+      showAlert(res?.message || 'Failed to update order status', 'error');
+    }
+  };
 
   /* ========================================================
      CANTEEN HANDLERS
@@ -248,7 +321,7 @@ export default function AdminPage() {
 
         <div style={{ display: 'flex', gap: '10px' }}>
           <button
-            onClick={() => { fetchMenu(); fetchEvents(); fetchAnnouncements(); showAlert('Refreshed data from PostgreSQL!'); }}
+            onClick={() => { fetchMenu(); fetchEvents(); fetchAnnouncements(); loadAdminOrders(ordersFilter); showAlert('Refreshed data from PostgreSQL!'); }}
             className="btn btn-secondary"
             style={{ fontSize: '13px', padding: '8px 16px' }}
           >
@@ -288,6 +361,10 @@ export default function AdminPage() {
       >
         {[
           { id: 'overview', label: '📊 Overview & Telemetry' },
+          {
+            id: 'orders',
+            label: `🧾 Orders & Payments (${telemetry?.pendingVerificationCount ?? ordersSummary.pending_verification ?? 0} Pending)`,
+          },
           { id: 'canteen', label: `🍽️ Canteen (${menu.length})` },
           { id: 'events', label: `📅 Events (${events.length})` },
           { id: 'announcements', label: `📢 Announcements (${announcements.length})` },
@@ -319,6 +396,22 @@ export default function AdminPage() {
       {activeTab === 'overview' && (
         <div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', marginBottom: '28px' }}>
+            <div
+              className="card"
+              style={{ borderLeft: '4px solid #d97706', margin: 0, padding: '20px', cursor: 'pointer' }}
+              onClick={() => setActiveTab('orders')}
+            >
+              <div style={{ fontSize: '11px', textTransform: 'uppercase', color: 'var(--text-secondary)', fontWeight: 700 }}>
+                Pending Payment Verification
+              </div>
+              <div style={{ fontSize: '32px', fontWeight: 800, color: '#d97706', marginTop: '6px' }}>
+                {telemetry?.pendingVerificationCount ?? ordersSummary.pending_verification ?? 0}
+              </div>
+              <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '4px' }}>
+                Click to verify UPI orders →
+              </div>
+            </div>
+
             <div className="card" style={{ borderLeft: '4px solid #2563EB', margin: 0, padding: '20px' }}>
               <div style={{ fontSize: '11px', textTransform: 'uppercase', color: 'var(--text-secondary)', fontWeight: 700 }}>
                 Canteen Food Items
@@ -420,6 +513,242 @@ export default function AdminPage() {
               </ul>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* ========================================================
+          TAB 1B: CANTEEN ORDERS & MANUAL UPI VERIFICATION
+      ======================================================== */}
+      {activeTab === 'orders' && (
+        <div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px', flexWrap: 'wrap', gap: '12px' }}>
+            <div>
+              <h2 style={{ margin: 0, fontSize: '18px' }}>Canteen UPI Payment Verification &amp; Orders</h2>
+              <p style={{ margin: '4px 0 0', fontSize: '13px', color: 'var(--text-secondary)' }}>
+                Verify UPI payments manually against your bank/UPI app before confirming kitchen orders.
+              </p>
+            </div>
+            <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+              <select
+                className="clean-outlined-select"
+                value={ordersFilter}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setOrdersFilter(val);
+                  loadAdminOrders(val);
+                }}
+              >
+                <option value="all">All Orders</option>
+                <option value="payment_verification_pending">Pending Payment Verification</option>
+                <option value="confirmed">Confirmed</option>
+                <option value="preparing">Preparing</option>
+                <option value="ready">Ready</option>
+                <option value="completed">Completed</option>
+                <option value="pending_payment">Pending Payment (Not Submitted)</option>
+                <option value="rejected">Rejected</option>
+                <option value="cancelled">Cancelled</option>
+              </select>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => loadAdminOrders(ordersFilter)}
+                disabled={ordersLoading}
+              >
+                {ordersLoading ? 'Loading...' : '↻ Refresh Orders'}
+              </button>
+            </div>
+          </div>
+
+          {/* Pending Payment Verification Highlight Section */}
+          {orders.some((o) => o.status === 'payment_verification_pending') && (
+            <div style={{ marginBottom: '26px' }}>
+              <h3 style={{ fontSize: '15px', color: '#1e40af', marginBottom: '12px' }}>
+                ⏳ Pending Payment Verification ({orders.filter((o) => o.status === 'payment_verification_pending').length})
+              </h3>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: '14px' }}>
+                {orders
+                  .filter((o) => o.status === 'payment_verification_pending')
+                  .map((order) => (
+                    <div
+                      key={order.id}
+                      className="card"
+                      style={{ margin: 0, padding: '18px', borderLeft: '4px solid #2563eb' }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
+                        <div>
+                          <div style={{ fontWeight: 800, fontSize: '16px' }}>{order.orderCode}</div>
+                          <div style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>
+                            {order.studentName} · Roll: <strong>{order.rollNumber}</strong>
+                          </div>
+                        </div>
+                        <div style={{ textAlign: 'right' }}>
+                          <div style={{ fontSize: '18px', fontWeight: 800, color: '#0f172a' }}>
+                            ₹{Number(order.totalAmount || 0).toFixed(2)}
+                          </div>
+                          <span className="order-status-pill order-status-payment_verification_pending">
+                            Verification Pending
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="order-card-items" style={{ marginTop: '10px', marginBottom: '10px' }}>
+                        {(order.items || []).map((item) => (
+                          <div key={item.id || item.itemName} className="order-card-item-row">
+                            <span>
+                              {item.itemName} × {item.quantity}
+                            </span>
+                            <span>₹{Number(item.subtotal ?? item.unitPrice * item.quantity).toFixed(2)}</span>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginBottom: '12px' }}>
+                        Ordered: {new Date(order.createdAt).toLocaleString('en-IN')}
+                        {order.paymentRequestedAt && (
+                          <> · Payment submitted: {new Date(order.paymentRequestedAt).toLocaleString('en-IN')}</>
+                        )}
+                      </div>
+
+                      {rejectingOrderId === order.id ? (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                          <input
+                            type="text"
+                            className="clean-outlined-input"
+                            placeholder="Reason for rejection (optional)"
+                            value={rejectReason}
+                            onChange={(e) => setRejectReason(e.target.value)}
+                          />
+                          <div style={{ display: 'flex', gap: '8px' }}>
+                            <button
+                              type="button"
+                              className="btn btn-primary"
+                              style={{ flex: 1, background: '#dc2626', borderColor: '#dc2626' }}
+                              disabled={processingOrderId === order.id}
+                              onClick={() => handleRejectOrderPayment(order.id)}
+                            >
+                              {processingOrderId === order.id ? 'Rejecting...' : 'Confirm Reject'}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-secondary"
+                              onClick={() => {
+                                setRejectingOrderId(null);
+                                setRejectReason('');
+                              }}
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div style={{ display: 'flex', gap: '8px' }}>
+                          <button
+                            type="button"
+                            className="btn btn-primary"
+                            style={{ flex: 1, background: '#059669', borderColor: '#059669' }}
+                            disabled={processingOrderId === order.id}
+                            onClick={() => handleConfirmOrderPayment(order)}
+                          >
+                            {processingOrderId === order.id ? 'Confirming...' : '✓ Confirm Payment'}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            style={{ color: '#dc2626', borderColor: '#fecaca' }}
+                            disabled={processingOrderId === order.id}
+                            onClick={() => {
+                              setRejectingOrderId(order.id);
+                              setRejectReason('');
+                            }}
+                          >
+                            ✕ Reject Payment
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+              </div>
+            </div>
+          )}
+
+          {/* All / Filtered Orders Table & Kitchen Lifecycle Controls */}
+          <h3 style={{ fontSize: '15px', marginBottom: '12px' }}>All Canteen Orders ({orders.length})</h3>
+          {orders.length === 0 ? (
+            <div className="card" style={{ padding: '28px', textAlign: 'center', color: 'var(--text-secondary)' }}>
+              No canteen orders match the current filter.
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              {orders.map((order) => (
+                <div key={order.id} className="card" style={{ margin: 0, padding: '16px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                        <strong style={{ fontSize: '15px' }}>{order.orderCode}</strong>
+                        <span className={`order-status-pill order-status-${order.status}`}>{order.status}</span>
+                        <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
+                          Payment: <strong>{order.paymentStatus}</strong>
+                        </span>
+                      </div>
+                      <div style={{ fontSize: '13px', color: 'var(--text-secondary)', marginTop: '4px' }}>
+                        {order.studentName} (Roll: {order.rollNumber}) ·{' '}
+                        {(order.items || []).map((i) => `${i.itemName} × ${i.quantity}`).join(', ')}
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                      <strong style={{ fontSize: '16px' }}>₹{Number(order.totalAmount || 0).toFixed(2)}</strong>
+
+                      {order.status === 'confirmed' && (
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          style={{ padding: '6px 12px', fontSize: '12.5px' }}
+                          disabled={processingOrderId === order.id}
+                          onClick={() => handleAdvanceOrderStatus(order.id, 'preparing')}
+                        >
+                          Start Preparing
+                        </button>
+                      )}
+                      {order.status === 'preparing' && (
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          style={{ padding: '6px 12px', fontSize: '12.5px', background: '#16a34a', borderColor: '#16a34a' }}
+                          disabled={processingOrderId === order.id}
+                          onClick={() => handleAdvanceOrderStatus(order.id, 'ready')}
+                        >
+                          Mark Ready
+                        </button>
+                      )}
+                      {order.status === 'ready' && (
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          style={{ padding: '6px 12px', fontSize: '12.5px', background: '#059669', borderColor: '#059669' }}
+                          disabled={processingOrderId === order.id}
+                          onClick={() => handleAdvanceOrderStatus(order.id, 'completed')}
+                        >
+                          Complete Pickup
+                        </button>
+                      )}
+                      {['confirmed', 'preparing', 'ready'].includes(order.status) && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          style={{ padding: '6px 10px', fontSize: '12px' }}
+                          disabled={processingOrderId === order.id}
+                          onClick={() => handleAdvanceOrderStatus(order.id, 'cancelled')}
+                        >
+                          Cancel
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

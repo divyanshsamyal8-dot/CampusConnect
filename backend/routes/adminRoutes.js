@@ -13,6 +13,10 @@ import {
   createAnnouncement,
   updateAnnouncement,
   deleteAnnouncement,
+  getAdminOrders,
+  confirmOrderPayment,
+  rejectOrderPayment,
+  updateOrderStatus,
 } from '../controllers/adminController.js';
 import { authenticateUser, requireAdmin } from '../middleware/authMiddleware.js';
 
@@ -30,6 +34,12 @@ router.get('/canteen', getAdminMenuItems);
 router.post('/canteen', createMenuItem);
 router.put('/canteen/:id', updateMenuItem);
 router.delete('/canteen/:id', deleteMenuItem);
+
+// Canteen Orders & UPI Payment Verification
+router.get('/orders', getAdminOrders);
+router.post('/orders/:id/confirm-payment', confirmOrderPayment);
+router.post('/orders/:id/reject-payment', rejectOrderPayment);
+router.patch('/orders/:id/status', updateOrderStatus);
 
 // Events CRUD
 router.get('/events', getAdminEvents);

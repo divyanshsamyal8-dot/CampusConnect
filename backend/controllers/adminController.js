@@ -1,16 +1,20 @@
 import { pool } from '../config/db.js';
+import { sendOrderConfirmedEmail } from '../services/emailService.js';
+import { isValidUuid } from './canteenController.js';
 
 /**
  * Overview telemetry & metrics
  */
 export const getAdminOverview = async (req, res) => {
   try {
-    const [canteen, events, ann, posts, users] = await Promise.all([
+    const [canteen, events, ann, posts, users, pendingVerif, totalOrders] = await Promise.all([
       pool.query('SELECT COUNT(*) FROM public.menu_items'),
       pool.query('SELECT COUNT(*) FROM public.events'),
       pool.query('SELECT COUNT(*) FROM public.announcements'),
       pool.query('SELECT COUNT(*) FROM public.posts'),
       pool.query('SELECT COUNT(*) FROM public.profiles'),
+      pool.query("SELECT COUNT(*) FROM public.orders WHERE status = 'payment_verification_pending'"),
+      pool.query('SELECT COUNT(*) FROM public.orders'),
     ]);
 
     res.json({
@@ -21,6 +25,8 @@ export const getAdminOverview = async (req, res) => {
         announcementsCount: parseInt(ann.rows[0].count),
         postsCount: parseInt(posts.rows[0].count),
         usersCount: parseInt(users.rows[0].count),
+        pendingVerificationCount: parseInt(pendingVerif.rows[0].count),
+        ordersCount: parseInt(totalOrders.rows[0].count),
         systemStatus: 'Operational',
         databaseEngine: 'Supabase PostgreSQL',
         currentAdmin: req.profile.full_name || 'Administrator',
@@ -310,5 +316,351 @@ export const deleteAnnouncement = async (req, res) => {
   } catch (err) {
     console.error('Error deleting announcement:', err.message);
     res.status(500).json({ success: false, message: 'Failed to delete announcement' });
+  }
+};
+
+/* ============================================================================
+ * CANTEEN ORDER VERIFICATION & FULFILLMENT LIFECYCLE
+ * ============================================================================ */
+
+const formatAdminOrder = (row, itemRows = []) => ({
+  id: row.id,
+  orderNumber: row.order_number ? Number(row.order_number) : null,
+  orderCode: row.order_code || (row.order_number ? `CC${row.order_number}` : null),
+  userId: row.user_id,
+  studentName: row.student_name || 'Student',
+  rollNumber: row.roll_number || 'N/A',
+  totalAmount: Number(row.total_amount || 0),
+  status: row.status,
+  paymentStatus: row.payment_status,
+  paymentMethod: row.payment_method || 'upi',
+  paymentRequestedAt: row.payment_requested_at || null,
+  paymentVerifiedAt: row.payment_verified_at || null,
+  paymentVerifiedBy: row.payment_verified_by || null,
+  paymentRejectedAt: row.payment_rejected_at || null,
+  paymentRejectedBy: row.payment_rejected_by || null,
+  rejectionReason: row.rejection_reason || null,
+  adminEmailNotifiedAt: row.admin_email_notified_at || null,
+  createdAt: row.created_at,
+  updatedAt: row.updated_at,
+  items: itemRows.map((item) => ({
+    id: item.id,
+    menuItemId: item.menu_item_id,
+    itemName: item.item_name,
+    quantity: Number(item.quantity),
+    unitPrice: Number(item.unit_price),
+    subtotal: Number((Number(item.unit_price) * Number(item.quantity)).toFixed(2)),
+  })),
+});
+
+const fetchAdminOrderWithItems = async (dbClient, orderId) => {
+  const orderRes = await dbClient.query(
+    `SELECT o.*, p.full_name AS student_name, p.roll_number AS roll_number
+     FROM public.orders o
+     LEFT JOIN public.profiles p ON o.user_id = p.id
+     WHERE o.id = $1
+     LIMIT 1`,
+    [orderId]
+  );
+  if (orderRes.rows.length === 0) return null;
+
+  const itemsRes = await dbClient.query(
+    'SELECT * FROM public.order_items WHERE order_id = $1 ORDER BY created_at ASC',
+    [orderId]
+  );
+  return formatAdminOrder(orderRes.rows[0], itemsRes.rows);
+};
+
+export const getAdminOrders = async (req, res) => {
+  try {
+    const { status } = req.query;
+    const params = [];
+    let whereClause = '';
+
+    if (status && status !== 'all') {
+      whereClause = 'WHERE o.status = $1';
+      params.push(status);
+    }
+
+    const ordersRes = await pool.query(
+      `SELECT o.*, p.full_name AS student_name, p.roll_number AS roll_number
+       FROM public.orders o
+       LEFT JOIN public.profiles p ON o.user_id = p.id
+       ${whereClause}
+       ORDER BY
+         CASE WHEN o.status = 'payment_verification_pending' THEN 0 ELSE 1 END,
+         o.payment_requested_at DESC NULLS LAST,
+         o.created_at DESC
+       LIMIT 100`,
+      params
+    );
+
+    const orderIds = ordersRes.rows.map((r) => r.id);
+    const itemsByOrder = new Map();
+
+    if (orderIds.length > 0) {
+      const itemsRes = await pool.query(
+        'SELECT * FROM public.order_items WHERE order_id = ANY($1::uuid[]) ORDER BY created_at ASC',
+        [orderIds]
+      );
+      for (const item of itemsRes.rows) {
+        if (!itemsByOrder.has(item.order_id)) {
+          itemsByOrder.set(item.order_id, []);
+        }
+        itemsByOrder.get(item.order_id).push(item);
+      }
+    }
+
+    const countsRes = await pool.query(`
+      SELECT
+        COUNT(*) FILTER (WHERE status = 'payment_verification_pending')::int AS pending_verification,
+        COUNT(*) FILTER (WHERE status IN ('confirmed', 'preparing', 'ready'))::int AS active_kitchen,
+        COUNT(*)::int AS total_orders
+      FROM public.orders
+    `);
+
+    res.json({
+      success: true,
+      summary: countsRes.rows[0] || { pending_verification: 0, active_kitchen: 0, total_orders: 0 },
+      data: ordersRes.rows.map((row) => formatAdminOrder(row, itemsByOrder.get(row.id) || [])),
+    });
+  } catch (err) {
+    console.error('Error getting admin canteen orders:', err.message);
+    res.status(500).json({ success: false, message: 'Failed to load canteen orders' });
+  }
+};
+
+export const confirmOrderPayment = async (req, res) => {
+  const { id } = req.params;
+  if (!isValidUuid(id)) {
+    return res.status(400).json({ success: false, message: 'Invalid order ID format' });
+  }
+
+  const adminId = req.user.id;
+  const client = await pool.connect();
+  let committedOrder = null;
+  let shouldNotifyAdminEmail = false;
+
+  try {
+    await client.query('BEGIN');
+
+    const lockRes = await client.query('SELECT * FROM public.orders WHERE id = $1 FOR UPDATE', [id]);
+    if (lockRes.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ success: false, message: 'Order not found' });
+    }
+
+    const orderRow = lockRes.rows[0];
+
+    if (orderRow.payment_status === 'verified' || orderRow.status === 'confirmed') {
+      await client.query('ROLLBACK');
+      return res.status(409).json({
+        success: false,
+        message: 'Payment for this order has already been confirmed.',
+      });
+    }
+
+    if (!['payment_verification_pending', 'pending_payment'].includes(orderRow.status)) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({
+        success: false,
+        message: `Cannot confirm payment for an order in status "${orderRow.status}"`,
+      });
+    }
+
+    await client.query(
+      `UPDATE public.orders
+       SET payment_status = 'verified',
+           status = 'confirmed',
+           payment_verified_at = NOW(),
+           payment_verified_by = $2,
+           updated_at = NOW()
+       WHERE id = $1`,
+      [id, adminId]
+    );
+
+    shouldNotifyAdminEmail = !orderRow.admin_email_notified_at;
+    committedOrder = await fetchAdminOrderWithItems(client, id);
+
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('Error confirming order payment:', err.message);
+    return res.status(500).json({ success: false, message: 'Failed to confirm order payment' });
+  } finally {
+    client.release();
+  }
+
+  // Send single admin email notification after transaction commits successfully
+  let emailNotification = { sent: false, skipped: true, reason: 'Already notified' };
+  if (shouldNotifyAdminEmail && committedOrder) {
+    emailNotification = await sendOrderConfirmedEmail({
+      orderCode: committedOrder.orderCode,
+      orderNumber: committedOrder.orderNumber,
+      studentName: committedOrder.studentName,
+      rollNumber: committedOrder.rollNumber,
+      items: committedOrder.items,
+      totalAmount: committedOrder.totalAmount,
+      createdAt: committedOrder.createdAt,
+      verifiedAt: committedOrder.paymentVerifiedAt,
+    });
+
+    if (emailNotification?.sent) {
+      await pool
+        .query(
+          'UPDATE public.orders SET admin_email_notified_at = NOW() WHERE id = $1 AND admin_email_notified_at IS NULL',
+          [id]
+        )
+        .catch((err) => console.error('Failed to stamp admin_email_notified_at:', err.message));
+      committedOrder.adminEmailNotifiedAt = new Date().toISOString();
+    }
+  }
+
+  return res.json({
+    success: true,
+    message: `Payment verified and order ${committedOrder.orderCode} confirmed.`,
+    emailNotification,
+    data: committedOrder,
+  });
+};
+
+export const rejectOrderPayment = async (req, res) => {
+  const { id } = req.params;
+  if (!isValidUuid(id)) {
+    return res.status(400).json({ success: false, message: 'Invalid order ID format' });
+  }
+
+  const adminId = req.user.id;
+  const reason =
+    typeof req.body?.reason === 'string' && req.body.reason.trim()
+      ? req.body.reason.trim().slice(0, 300)
+      : 'UPI payment could not be verified by the canteen.';
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    const lockRes = await client.query('SELECT * FROM public.orders WHERE id = $1 FOR UPDATE', [id]);
+    if (lockRes.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ success: false, message: 'Order not found' });
+    }
+
+    const orderRow = lockRes.rows[0];
+    if (orderRow.status === 'rejected' || orderRow.payment_status === 'rejected') {
+      await client.query('ROLLBACK');
+      return res.status(409).json({
+        success: false,
+        message: 'Payment for this order has already been rejected.',
+      });
+    }
+
+    if (orderRow.payment_status === 'verified' || ['confirmed', 'preparing', 'ready', 'completed'].includes(orderRow.status)) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({
+        success: false,
+        message: 'Cannot reject payment for an already verified/confirmed order.',
+      });
+    }
+
+    if (!['payment_verification_pending', 'pending_payment'].includes(orderRow.status)) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({
+        success: false,
+        message: `Cannot reject payment for an order in status "${orderRow.status}"`,
+      });
+    }
+
+    await client.query(
+      `UPDATE public.orders
+       SET payment_status = 'rejected',
+           status = 'rejected',
+           payment_rejected_at = NOW(),
+           payment_rejected_by = $2,
+           rejection_reason = $3,
+           updated_at = NOW()
+       WHERE id = $1`,
+      [id, adminId, reason]
+    );
+
+    const updatedOrder = await fetchAdminOrderWithItems(client, id);
+    await client.query('COMMIT');
+
+    return res.json({
+      success: true,
+      message: `Payment rejected for order ${updatedOrder.orderCode}.`,
+      data: updatedOrder,
+    });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('Error rejecting order payment:', err.message);
+    return res.status(500).json({ success: false, message: 'Failed to reject order payment' });
+  } finally {
+    client.release();
+  }
+};
+
+const ALLOWED_LIFECYCLE_TRANSITIONS = {
+  pending_payment: ['cancelled'],
+  payment_verification_pending: ['cancelled'],
+  confirmed: ['preparing', 'ready', 'completed', 'cancelled'],
+  preparing: ['ready', 'completed', 'cancelled'],
+  ready: ['completed', 'cancelled'],
+};
+
+export const updateOrderStatus = async (req, res) => {
+  const { id } = req.params;
+  const nextStatus = typeof req.body?.status === 'string' ? req.body.status.trim() : '';
+
+  if (!isValidUuid(id)) {
+    return res.status(400).json({ success: false, message: 'Invalid order ID format' });
+  }
+  if (!nextStatus) {
+    return res.status(400).json({ success: false, message: 'Target order status is required' });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    const lockRes = await client.query('SELECT * FROM public.orders WHERE id = $1 FOR UPDATE', [id]);
+    if (lockRes.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ success: false, message: 'Order not found' });
+    }
+
+    const orderRow = lockRes.rows[0];
+    const allowedNext = ALLOWED_LIFECYCLE_TRANSITIONS[orderRow.status] || [];
+    if (!allowedNext.includes(nextStatus)) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({
+        success: false,
+        message: `Cannot transition order from "${orderRow.status}" to "${nextStatus}"`,
+      });
+    }
+
+    if (['preparing', 'ready', 'completed'].includes(nextStatus) && orderRow.payment_status !== 'verified') {
+      await client.query('ROLLBACK');
+      return res.status(400).json({
+        success: false,
+        message: 'Order payment must be verified before preparing or completing the order.',
+      });
+    }
+
+    await client.query('UPDATE public.orders SET status = $2, updated_at = NOW() WHERE id = $1', [id, nextStatus]);
+    const updatedOrder = await fetchAdminOrderWithItems(client, id);
+    await client.query('COMMIT');
+
+    return res.json({
+      success: true,
+      message: `Order ${updatedOrder.orderCode} updated to ${nextStatus}`,
+      data: updatedOrder,
+    });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('Error updating order status:', err.message);
+    return res.status(500).json({ success: false, message: 'Failed to update order status' });
+  } finally {
+    client.release();
   }
 };
